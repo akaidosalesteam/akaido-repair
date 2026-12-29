@@ -27,6 +27,10 @@ button.on{background:#FBE3E1;color:#1F2A27}button:disabled{opacity:.55}
 input[type=date]{-webkit-appearance:none;appearance:none;display:block;max-width:100%;min-width:0}
 input[type=date]::-webkit-date-and-time-value{text-align:left;margin:0}
 .addbox button{background:#4A6630;color:#fff}
+#framer{position:fixed;inset:0;z-index:5;background:#DFE8CC;display:flex;flex-direction:column}
+.fbar{padding:8px 10px calc(8px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:6px}
+.fscroll{flex:1;overflow:auto;background:#fff}
+#fStage{touch-action:pinch-zoom;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:crosshair}#fImg{pointer-events:none}
 .hint{font-size:13px;color:#4A5B55}
 label.row{flex-direction:row}
 [hidden]{display:none!important}
@@ -46,6 +50,7 @@ label.row{flex-direction:row}
   <div class="hint" id="who"></div>
   <button id="newBtn">开新维修单</button>
   <button class="soft" id="tearBtn">拆机记录</button>
+  <button class="soft" id="mBtn" hidden>机器型号列表</button>
   <input id="find" placeholder="搜索单号、客户、型号">
   <div id="notes" style="display:flex;flex-direction:column;gap:8px"></div>
 </section>
@@ -100,7 +105,6 @@ label.row{flex-direction:row}
     <div class="list" id="tModelList"></div>
   </div>
   <div class="card" id="diagramCard" hidden><div class="diagram"><img id="dimg" alt="爆炸图"><div id="marks"></div></div></div>
-  <label id="upWrap" class="card" hidden>上传这个型号的爆炸图（manager）<input type="file" id="upload" accept="image/*"></label>
   <div class="card">
     <input id="tq" placeholder="搜索号码、名称或 code" aria-label="搜索 spare part">
     <div id="tParts" style="display:flex;flex-direction:column;gap:6px;max-height:320px;overflow:auto"></div>
@@ -112,8 +116,41 @@ label.row{flex-direction:row}
   <button class="soft" id="tHide" hidden>隐藏这笔记录</button>
   <div class="card"><b>最近的拆机记录（点开可更正）</b><div id="history" class="list"></div></div>
 </section>
+<section id="mlist" hidden style="display:flex;flex-direction:column;gap:12px">
+  <div class="row"><h1>机器型号列表</h1><button class="soft small" id="mBack">返回</button></div>
+  <button id="mNew">新增机器</button>
+  <input id="mFind" placeholder="搜索型号" aria-label="搜索型号">
+  <div id="mRows" style="display:flex;flex-direction:column;gap:8px"></div>
+</section>
+<section id="medit" hidden style="display:flex;flex-direction:column;gap:12px">
+  <div class="row"><h1 id="mTitle">新增机器</h1><button class="soft small" id="mClose">返回</button></div>
+  <div class="card">
+    <label>型号<input id="mName"></label>
+    <label>原版爆炸图（PDF 或图片）<input type="file" id="mFile" accept="application/pdf,image/*"></label>
+    <div class="hint" id="mMsg"></div>
+    <label class="row" id="mFullWrap" hidden><input type="checkbox" id="mFull"><span>裁得不对？用整页</span></label>
+    <img id="mImg" alt="爆炸图预览" style="width:100%" hidden>
+  </div>
+  <div class="card">
+    <b>Spare part（保存前请核对）</b>
+    <div id="mParts" style="display:flex;flex-direction:column;gap:10px"></div>
+    <button class="soft" id="mAddRow">加一行</button>
+    <label>从 Excel 贴上（号码、code、名称、价格）<textarea id="mPaste" rows="2"></textarea></label>
+  </div>
+  <button id="mSave">确认载入 / 保存</button>
+  <button class="soft" id="mFrame" hidden>开始框零件</button>
+  <button class="soft" id="mHide" hidden>隐藏这个型号</button>
+</section>
 </main>
+<div id="framer" hidden>
+  <div class="fbar"><b id="fTitle"></b><div class="row"><button class="soft" id="fOut">缩小</button><button class="soft" id="fIn">放大</button><button class="soft" id="fDone">完成</button></div></div>
+  <div class="fscroll"><div class="diagram" id="fStage"><img id="fImg" alt="爆炸图" draggable="false"><div id="fBoxes"></div></div></div>
+  <div class="fbar"><div class="row"><button class="soft" id="fPrev">上一个</button><button class="soft" id="fMore">再加一个框</button><button class="soft" id="fRedo">重画</button></div>
+  <div class="row"><button class="soft" id="fSkip">跳过</button><button id="fNext">下一个（保存）</button></div></div>
+</div>
 
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
 const db = supabase.createClient('https://ukytgdqmhyfeaiecnacr.supabase.co','sb_publishable_0xvYTyLvmtksPSKTh3-BAQ_rKE0I9RH');
@@ -122,7 +159,7 @@ const FIELDS = ['note_no','customer_name','serial_no','date_in','date_out','warr
 const key = s => s.toUpperCase().replace(/[\s_-]/g,'');
 let me, notes = [], models = [], parts = [], chosen = [], cur = null, custId = null, modelId = null, timer;
 
-function show(id){ ['login','home','edit','tear'].forEach(s => $(s).hidden = s !== id); scrollTo(0,0); }
+function show(id){ ['login','home','edit','tear','mlist','medit'].forEach(s => $(s).hidden = s !== id); scrollTo(0,0); }
 function ok(res){ if(res.error){ alert('出错：' + res.error.message); throw res.error; } return res.data; }
 function item(text, fn){ const b = document.createElement('button'); b.className = 'item'; b.textContent = text; b.onclick = fn; return b; }
 
@@ -131,6 +168,7 @@ async function start(){
   if(!session) return show('login');
   me = ok(await db.from('repair_users').select('*').eq('user_id', session.user.id).maybeSingle());
   if(!me){ await db.auth.signOut(); alert('这个帐号没有维修系统权限'); return show('login'); }
+  $('mBtn').hidden = me.role !== 'manager';
   $('who').textContent = me.display_name + '（' + me.role + '）';
   await load();
 }
@@ -289,7 +327,7 @@ async function openTears(){
 }
 async function setModel(m){
   tModel = m?.id || null; tList = []; spots = []; picked = new Set();
-  $('tModelList').replaceChildren(); $('diagramCard').hidden = true; $('upWrap').hidden = !(m && me.role === 'manager');
+  $('tModelList').replaceChildren(); $('diagramCard').hidden = true;
   if(m){
     $('tModel').value = m.name;
     tList = ok(await db.from('spare_parts').select('id,code,name,diagram_no,set_label').eq('model_id',m.id).eq('hidden',false).order('diagram_no'));
@@ -370,14 +408,6 @@ $('tSave').onclick = async () => {
     alert('已保存'); resetTear(); await openTears();
   } finally { $('tSave').disabled = false; }
 };
-$('upload').onchange = async () => {
-  const f = $('upload').files[0]; if(!f || !tModel) return;
-  const path = tModel + '/' + Date.now() + '.' + f.name.split('.').pop();
-  ok(await db.storage.from('diagrams').upload(path, f));
-  ok(await db.from('machine_models').update({ diagram_path:path }).eq('id', tModel));
-  $('upload').value = ''; const keep = new Set(picked);
-  await setModel({ id:tModel, name:$('tModel').value }); picked = keep; renderTear();
-};
 $('tHide').onclick = async () => {
   if(!confirm('隐藏这笔记录？')) return;
   ok(await db.from('teardowns').update({ hidden:true }).eq('id', tCur.id)); resetTear(); await openTears();
@@ -385,6 +415,225 @@ $('tHide').onclick = async () => {
 $('tearBtn').onclick = () => { resetTear(); openTears(); };
 $('tNew').onclick = resetTear;
 $('tBack').onclick = () => show('home');
+// pages: 每页的文字项目 [{s,x,y}]，返回 spare part 列表
+function parseParts(pages){
+  let col = null; const out = [], sets = [];
+  for(const items of pages){
+    let body = items;
+    const h = re => items.find(i => re.test(i.s.trim()));
+    const no = h(/^NO\.?$/i), code = h(/^CODE$/i), cn = h(/零部件|名称/), en = h(/^Description$/i), qty = h(/^QTY$/i), price = h(/PRICE/i);
+    if(no && code && cn && qty){
+      col = [['no',-1e9],['code',code.x-14],['cn',cn.x-10],['en',(en||qty).x-10],['qty',qty.x-10],['price',price ? price.x-8 : 1e9]];
+      body = items.filter(i => i.y < no.y - 5);
+    }
+    if(!col) continue;
+    const colOf = i => col.filter(c => i.x >= c[1]).pop()[0];
+    const rows = body.filter(i => colOf(i) === 'qty' && /^\d+$/.test(i.s.trim())).map(i => ({ y:i.y, c:{} }));
+    if(!rows.length) continue;
+    body.slice().sort((a,b) => b.y - a.y || a.x - b.x).forEach(i => {
+      const r = rows.reduce((a,b) => Math.abs(b.y - i.y) < Math.abs(a.y - i.y) ? b : a);
+      if(Math.abs(r.y - i.y) > 16) return;
+      const k = colOf(i); r.c[k] = (r.c[k] || '') + (r.c[k] && (k === 'cn' || k === 'en') ? ' ' : '') + i.s.trim();
+    });
+    rows.sort((a,b) => b.y - a.y).forEach(({c}) => {
+      const name = [c.cn, c.en].filter(Boolean).join(' ');
+      const price = /^[\d,]+(\.\d+)?$/.test(c.price || '') ? Number(c.price.replace(/,/g,'')) : null;
+      const set = !c.no && /^\s*(\d+(\s*[-&+、]\s*\d+)+)/.exec(c.cn || c.en || '');
+      if(set) sets.push({ label:set[1].replace(/\s/g,''), code:c.code || null, price });
+      else if(name) out.push({ diagram_no:parseInt(c.no) || null, code:c.code || null, name, set_label:null, price });
+    });
+  }
+  sets.forEach(s => {
+    let n = s.label.split(/\D+/).map(Number);
+    if(/^\d+-\d+$/.test(s.label)) n = Array.from({ length:Math.max(n[1]-n[0]+1, 0) }, (_,i) => n[0]+i);
+    const mem = out.filter(p => n.includes(p.diagram_no));
+    if(!mem.length) return;
+    const code = s.code || mem.find(p => p.code)?.code || null;
+    mem.forEach((p,i) => { p.set_label = s.label; p.code = p.code || code; if(i === 0 && s.price !== null) p.price = s.price; });
+  });
+  return out;
+}
+let mid = null, mBlob = null, mPage = null, mRowsData = [], mAll = [], fParts = [], fi = 0, boxes = [], adding = false, drag = null, zoom = 100, dirty = false;
+async function all(make){ let out = [], from = 0; for(;;){ const d = ok(await make().range(from, from+999)); out = out.concat(d); if(d.length < 1000) return out; from += 1000; } }
+async function openList(){
+  if(me.role !== 'manager') return;
+  const [ms, ps, hs] = await Promise.all([
+    all(() => db.from('machine_models').select('id,name,diagram_path').eq('hidden',false).order('name')),
+    all(() => db.from('spare_parts').select('id,model_id').eq('hidden',false).order('id')),
+    all(() => db.from('part_hotspots').select('id,part_id').order('id'))]);
+  const framed = new Set(hs.map(h => h.part_id));
+  mAll = ms.map(m => { const p = ps.filter(x => x.model_id === m.id); return { ...m, count:p.length, left:p.filter(x => !framed.has(x.id)).length }; });
+  models = ms; renderList(); show('mlist');
+}
+function renderList(){
+  const k = key($('mFind').value);
+  $('mRows').replaceChildren(...mAll.filter(m => key(m.name).includes(k)).map(m => item(m.name + '　—　' +
+    (!m.count ? '缺 part' : !m.diagram_path ? m.count + ' 个 part，缺图' : m.left ? '未框 ' + m.left + ' 个' : '已完成'), () => editModel(m))));
+}
+function renderRows(){
+  $('mParts').replaceChildren(...mRowsData.map((r,i) => {
+    const box = document.createElement('div'); box.style.cssText = 'display:grid;grid-template-columns:64px 1fr;gap:6px;border-bottom:1px solid #C9D3B8;padding-bottom:10px';
+    [['diagram_no','号码'],['code','code'],['set_label','成套'],['name','名称'],['price','价格']].forEach(([f,t]) => {
+      const e = document.createElement('input'); e.value = r[f] ?? ''; e.placeholder = t; e.setAttribute('aria-label', t);
+      e.oninput = () => r[f] = e.value; box.append(e);
+    });
+    const d = item('删除', () => { mRowsData.splice(i,1); renderRows(); }); box.append(d); return box;
+  }));
+}
+async function editModel(m){
+  mid = m?.id || null; mBlob = mPage = null; mRowsData = [];
+  $('mTitle').textContent = m ? m.name : '新增机器'; $('mName').value = m?.name || ''; $('mFile').value = $('mPaste').value = $('mMsg').textContent = '';
+  $('mImg').hidden = $('mFullWrap').hidden = true; $('mFrame').hidden = $('mHide').hidden = !m;
+  if(m){
+    const ps = ok(await db.from('spare_parts').select('id,diagram_no,code,name,set_label').eq('model_id',m.id).eq('hidden',false).order('diagram_no'));
+    const pr = ps.length ? ok(await db.from('part_prices').select('*').in('part_id', ps.map(p => p.id))) : [];
+    mRowsData = ps.map(p => { const price = pr.find(x => x.part_id === p.id)?.price ?? null; return { ...p, price, had:price !== null }; });
+    mRowsData.original = ps.map(p => p.id);
+    if(m.diagram_path){ $('mImg').src = ok(await db.storage.from('diagrams').createSignedUrl(m.diagram_path,3600)).signedUrl; $('mImg').hidden = false; }
+  }
+  renderRows(); show('medit');
+}
+const toBlob = c => new Promise(r => c.toBlob(r, 'image/png'));
+function cropCanvas(c, full){
+  const { width:W, height:H } = c, d = c.getContext('2d').getImageData(0,0,W,H).data;
+  const dark = (x,y) => d[(y*W+x)*4] < 200;
+  const bounds = (x0,y0,x1,y1) => { let a = x1, b = y1, e = x0, f = y0;
+    for(let y=y0;y<y1;y++) for(let x=x0;x<x1;x++) if(dark(x,y)){ if(x<a)a=x; if(x>e)e=x; if(y<b)b=y; if(y>f)f=y; }
+    return [a,b,e+1,f+1]; };
+  let [a,b,e,f] = bounds(0,0,W,H); if(e <= a) return c;
+  if(!full){
+    const lines = [];
+    for(let y=b;y<f;y++){ let n = 0; for(let x=a;x<e;x++) if(dark(x,y)) n++; if(n > (e-a)*0.9) lines.push(y); }
+    const top = lines.filter(y => y < b + (f-b)*0.3).pop(), bottom = lines.find(y => y > b + (f-b)*0.7);
+    const m = Math.round(W*0.006);
+    [a,b,e,f] = bounds(a+m, (top ?? b)+m, e-m, (bottom ?? f)-m);
+  }
+  const s = Math.min(1, 1400/(e-a)), out = document.createElement('canvas');
+  out.width = Math.round((e-a)*s); out.height = Math.round((f-b)*s);
+  const g = out.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0,0,out.width,out.height); g.drawImage(c, a,b,e-a,f-b, 0,0,out.width,out.height);
+  return out;
+}
+async function drawDiagram(){
+  mBlob = await toBlob(cropCanvas(mPage, $('mFull').checked));
+  $('mImg').src = URL.createObjectURL(mBlob); $('mImg').hidden = false;
+}
+$('mFile').onchange = async () => {
+  const f = $('mFile').files[0]; if(!f) return;
+  $('mMsg').textContent = '读取中…'; $('mSave').disabled = true;
+  try{
+    if(!$('mName').value) $('mName').value = f.name.replace(/\.[^.]+$/,'');
+    if(f.type.startsWith('image/')){ mBlob = f; mPage = null; $('mImg').src = URL.createObjectURL(f); $('mImg').hidden = false; $('mFullWrap').hidden = true; $('mMsg').textContent = '图片已载入，part 请手动加或贴上'; return; }
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    const pdf = await pdfjsLib.getDocument({ data:await f.arrayBuffer(), cMapUrl:'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/cmaps/', cMapPacked:true }).promise;
+    const p1 = await pdf.getPage(1), base = p1.getViewport({ scale:1 }), vp = p1.getViewport({ scale:1800/base.width });
+    mPage = document.createElement('canvas'); mPage.width = vp.width; mPage.height = vp.height;
+    await p1.render({ canvasContext:mPage.getContext('2d'), viewport:vp }).promise;
+    $('mFull').checked = false; $('mFullWrap').hidden = false; await drawDiagram();
+    const pages = [];
+    for(let n=2;n<=pdf.numPages;n++){ const t = await (await pdf.getPage(n)).getTextContent(); pages.push(t.items.filter(i => i.str.trim()).map(i => ({ s:i.str, x:i.transform[4], y:i.transform[5] }))); }
+    const found = parseParts(pages);
+    if(mRowsData.length) $('mMsg').textContent = '图已读取。这个型号已有 part，清单不覆盖。换图后请检查红框位置。';
+    else { mRowsData = found; renderRows(); $('mMsg').textContent = found.length ? '读到 ' + found.length + ' 个 part，请核对' : '读不到清单，请手动加或贴上'; }
+  }catch(e){ $('mMsg').textContent = '读取失败：' + e.message; }
+  finally{ $('mSave').disabled = false; }
+};
+$('mFull').onchange = drawDiagram;
+$('mAddRow').onclick = () => { mRowsData.push({}); renderRows(); };
+$('mPaste').onchange = () => {
+  $('mPaste').value.split('\n').filter(l => l.trim()).forEach(l => { const [diagram_no,code,name,price] = l.split('\t').map(s => s.trim()); mRowsData.push({ diagram_no, code, name, price }); });
+  $('mPaste').value = ''; renderRows();
+};
+$('mSave').onclick = async () => {
+  const name = $('mName').value.trim(); if(!name) return alert('请输入型号');
+  if(mRowsData.some(r => !String(r.name || '').trim())) return alert('有 part 没有名称');
+  $('mSave').disabled = true;
+  try{
+    const res = mid ? await db.from('machine_models').update({ name }).eq('id',mid).select().single() : await db.from('machine_models').insert({ name }).select().single();
+    if(res.error?.code === '23505') return alert('这个型号已经有了，请从列表点进去编辑');
+    const m = ok(res); mid = m.id;
+    if(mBlob){
+      const path = mid + '/' + Date.now() + '.' + (mBlob.type.split('/')[1] || 'png');
+      ok(await db.storage.from('diagrams').upload(path, mBlob, { contentType:mBlob.type }));
+      ok(await db.from('machine_models').update({ diagram_path:path }).eq('id',mid)); m.diagram_path = path;
+    }
+    for(const r of mRowsData){
+      const row = { model_id:mid, diagram_no:parseInt(r.diagram_no) || null, code:String(r.code || '').trim() || null, name:String(r.name).trim(), set_label:String(r.set_label || '').trim() || null };
+      if(r.id) ok(await db.from('spare_parts').update(row).eq('id',r.id));
+      else r.id = ok(await db.from('spare_parts').insert(row).select('id').single()).id;
+      const price = parseFloat(r.price);
+      if(!isNaN(price) || r.had) ok(await db.from('part_prices').upsert({ part_id:r.id, price:isNaN(price) ? 0 : price }));
+    }
+    const kept = new Set(mRowsData.map(r => r.id)), removed = (mRowsData.original || []).filter(id => !kept.has(id));
+    if(removed.length) ok(await db.from('spare_parts').update({ hidden:true }).in('id',removed));
+    alert('已保存'); await editModel(m);
+  } finally { $('mSave').disabled = false; }
+};
+$('mHide').onclick = async () => { if(!confirm('隐藏这个型号？')) return; ok(await db.from('machine_models').update({ hidden:true }).eq('id',mid)); await openList(); };
+
+const circ = n => n >= 1 && n <= 20 ? String.fromCharCode(9311 + n) : n ? '#' + n : '';
+$('mFrame').onclick = async () => {
+  const path = ok(await db.from('machine_models').select('diagram_path').eq('id',mid).single()).diagram_path;
+  if(!path) return alert('请先上传爆炸图并保存');
+  fParts = ok(await db.from('spare_parts').select('id,name,diagram_no').eq('model_id',mid).eq('hidden',false).order('diagram_no'));
+  if(!fParts.length) return alert('请先加 spare part 并保存');
+  const hs = ok(await db.from('part_hotspots').select('part_id').in('part_id', fParts.map(p => p.id)));
+  fi = Math.max(0, fParts.findIndex(p => !hs.some(h => h.part_id === p.id)));
+  $('fImg').src = ok(await db.storage.from('diagrams').createSignedUrl(path,3600)).signedUrl;
+  zoom = 100; $('fStage').style.width = '100%'; $('framer').hidden = false; await loadBoxes();
+};
+async function loadBoxes(){
+  adding = false; dirty = false; boxes = [];
+  const p = fParts[fi]; $('fTitle').textContent = circ(p.diagram_no) + ' ' + p.name + '（' + (fi+1) + '/' + fParts.length + '）';
+  drawBoxes();
+  boxes = ok(await db.from('part_hotspots').select('*').eq('part_id',p.id)).map(h => ({ x:+h.x, y:+h.y, w:+h.w, h:+h.h })); drawBoxes();
+}
+function drawBoxes(){
+  $('fBoxes').replaceChildren(...boxes.flatMap(b => ['hl','hl tint'].map(c => { const d = document.createElement('div'); d.className = c;
+    Object.assign(d.style, { left:b.x+'%', top:b.y+'%', width:b.w+'%', height:b.h+'%' }); return d; })));
+}
+const at = e => { const r = $('fImg').getBoundingClientRect(); return { x:Math.min(100,Math.max(0,(e.clientX-r.left)/r.width*100)), y:Math.min(100,Math.max(0,(e.clientY-r.top)/r.height*100)) }; };
+$('fStage').onpointerdown = e => {
+  if(!e.isPrimary) return;
+  const p = at(e), before = boxes.map(b => ({ ...b }));
+  const hit = boxes.find(b => p.x >= b.x && p.x <= b.x+b.w && p.y >= b.y && p.y <= b.y+b.h);
+  if(hit && !adding) drag = { mode:p.x > hit.x+hit.w*0.7 && p.y > hit.y+hit.h*0.7 ? 'size' : 'move', box:hit, p, start:{ ...hit }, before };
+  else drag = { mode:'new', p, before, box:null };
+  $('fStage').setPointerCapture(e.pointerId);
+};
+$('fStage').onpointermove = e => {
+  if(!drag || !e.isPrimary) return;
+  const q = at(e), { p, start } = drag;
+  if(drag.mode === 'new'){
+    if(!drag.box){ if(Math.abs(q.x-p.x) + Math.abs(q.y-p.y) < 1) return; if(!adding) boxes = []; drag.box = {}; boxes.push(drag.box); }
+    Object.assign(drag.box, { x:Math.min(p.x,q.x), y:Math.min(p.y,q.y), w:Math.abs(q.x-p.x), h:Math.abs(q.y-p.y) });
+  } else if(drag.mode === 'move') Object.assign(drag.box, { x:start.x+q.x-p.x, y:start.y+q.y-p.y });
+  else Object.assign(drag.box, { w:Math.max(1,start.w+q.x-p.x), h:Math.max(1,start.h+q.y-p.y) });
+  dirty = true; drawBoxes();
+};
+$('fStage').onpointerup = () => { if(drag?.box && drag.mode === 'new') adding = false; drag = null; };
+$('fStage').onpointercancel = () => { if(drag){ boxes = drag.before; drag = null; drawBoxes(); } };
+async function saveBoxes(){
+  if(!dirty) return;
+  const id = fParts[fi].id, old = ok(await db.from('part_hotspots').select('id').eq('part_id',id)).map(h => h.id);
+  if(boxes.length) ok(await db.from('part_hotspots').insert(boxes.map(b => ({ part_id:id, x:+b.x.toFixed(2), y:+b.y.toFixed(2), w:+b.w.toFixed(2), h:+b.h.toFixed(2) }))));
+  if(old.length) ok(await db.from('part_hotspots').delete().in('id',old));
+  dirty = false;
+}
+async function go(n){ await saveBoxes(); if(n >= fParts.length) return alert('已经是最后一个，按“完成”'); fi = Math.max(0,n); await loadBoxes(); }
+$('fNext').onclick = () => go(fi+1);
+$('fPrev').onclick = () => go(fi-1);
+$('fSkip').onclick = () => { dirty = false; go(fi+1); };
+$('fMore').onclick = () => adding = true;
+$('fRedo').onclick = () => { boxes = []; dirty = true; drawBoxes(); };
+$('fDone').onclick = async () => { await saveBoxes(); $('framer').hidden = true; };
+const setZoom = z => { zoom = Math.min(400, Math.max(100,z)); $('fStage').style.width = zoom + '%'; };
+$('fIn').onclick = () => setZoom(zoom+50);
+$('fOut').onclick = () => setZoom(zoom-50);
+$('mBtn').onclick = openList;
+$('mNew').onclick = () => editModel(null);
+$('mBack').onclick = () => show('home');
+$('mClose').onclick = openList;
+$('mFind').oninput = renderList;
 start();
 </script>
 </body>
