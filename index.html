@@ -23,6 +23,10 @@ button.item{background:#F4F6EE;color:#1F2A27;text-align:left}
 .diagram{position:relative;isolation:isolate;background:#fff}.diagram img{display:block;width:100%}
 .hl{position:absolute;border-radius:30%;background:#E00000;mix-blend-mode:screen}.tint{background:#FFD6D6;mix-blend-mode:multiply}
 button.on{background:#FBE3E1;color:#1F2A27}button:disabled{opacity:.55}
+.addbox{display:flex;flex-direction:column;gap:8px;padding:12px;border:2px dashed #8AA063;border-radius:16px;background:#EDF2E0 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='44' height='44' fill='none' stroke='%234A6630' stroke-opacity='.16' stroke-width='1.5'%3E%3Cpath d='M11 4l7 4v8l-7 4-7-4V8z'/%3E%3Ccircle cx='11' cy='12' r='3'/%3E%3Cpath d='M33 26l7 4v8l-7 4-7-4v-8z'/%3E%3Ccircle cx='33' cy='34' r='3'/%3E%3C/svg%3E")}
+input[type=date]{-webkit-appearance:none;appearance:none;display:block;max-width:100%;min-width:0}
+input[type=date]::-webkit-date-and-time-value{text-align:left;margin:0}
+.addbox button{background:#4A6630;color:#fff}
 .hint{font-size:13px;color:#4A5B55}
 label.row{flex-direction:row}
 [hidden]{display:none!important}
@@ -73,11 +77,19 @@ label.row{flex-direction:row}
     <label>Spare part<input id="partQ" autocomplete="off" placeholder="搜索名称或 code"></label>
     <div class="list" id="partList"></div>
     <div id="chosen" style="display:flex;flex-direction:column;gap:6px"></div>
-    <div class="row"><input id="newName" placeholder="找不到？输入名称"><input id="newCode" placeholder="code（可空）"></div>
-    <button class="soft" id="addPart">新增这个 part</button>
+    <div class="addbox"><b>列表里找不到？在这里新增</b><div class="row"><input id="newName" placeholder="part 名称"><input id="newCode" placeholder="code（可空）"></div>
+    <button class="soft" id="addPart">新增这个 part</button></div>
+  </div>
+  <div class="card">
+    <div class="row"><label>Claim battery<input id="claim_battery"></label><label>Claim qty<input id="claim_qty" type="number" min="0"></label></div>
+    <label>Agent<input id="agent"></label>
+    <label>Note<textarea id="note" rows="2"></textarea></label>
+    <label>Tracking number<input id="tracking_no"></label>
+    <label>Parcel weight<input id="parcel_weight"></label>
   </div>
   <button id="save">保存维修单</button>
   <button class="soft" id="copy">复制给楼上</button>
+  <button class="soft" id="copyW">复制 warranty to atas</button>
   <button class="soft" id="hide" hidden>隐藏这张单</button>
 </section>
 <section id="tear" hidden style="display:flex;flex-direction:column;gap:12px">
@@ -92,8 +104,8 @@ label.row{flex-direction:row}
   <div class="card">
     <input id="tq" placeholder="搜索号码、名称或 code" aria-label="搜索 spare part">
     <div id="tParts" style="display:flex;flex-direction:column;gap:6px;max-height:320px;overflow:auto"></div>
-    <div class="row"><input id="tName" placeholder="找不到？输入名称"><input id="tCode" placeholder="code（可空）"></div>
-    <button class="soft" id="tAdd">新增这个 part</button>
+    <div class="addbox"><b>列表里找不到？在这里新增</b><div class="row"><input id="tName" placeholder="part 名称"><input id="tCode" placeholder="code（可空）"></div>
+    <button class="soft" id="tAdd">新增这个 part</button></div>
   </div>
   <button id="tSave">保存拆机记录</button>
   <button class="soft" id="tNew">开下一台</button>
@@ -106,7 +118,7 @@ label.row{flex-direction:row}
 <script>
 const db = supabase.createClient('https://ukytgdqmhyfeaiecnacr.supabase.co','sb_publishable_0xvYTyLvmtksPSKTh3-BAQ_rKE0I9RH');
 const $ = id => document.getElementById(id);
-const FIELDS = ['note_no','customer_name','serial_no','date_in','date_out','warranty','warranty_inv_no','description','service_charge','status'];
+const FIELDS = ['note_no','customer_name','serial_no','date_in','date_out','warranty','warranty_inv_no','description','service_charge','status','claim_battery','claim_qty','agent','note','tracking_no','parcel_weight'];
 const key = s => s.toUpperCase().replace(/[\s_-]/g,'');
 let me, notes = [], models = [], parts = [], chosen = [], cur = null, custId = null, modelId = null, timer;
 
@@ -230,13 +242,16 @@ $('save').onclick = async () => {
     await load(); alert('已保存');
   } finally { $('save').disabled = false; }
 };
-$('copy').onclick = async () => {
-  const text = ['service note: ' + $('note_no').value, $('customer_name').value, $('model').value, $('date_in').value,
-    $('warranty').value === 'warranty' ? 'warranty ' + $('warranty_inv_no').value : 'no warranty',
-    ...chosen.map(c => c.label + ' x' + c.qty),
-    $('service_charge').value ? '工钱' + $('service_charge').value : ''].filter(Boolean).join('\n');
+async function copyText(lines){
+  const text = lines.filter(Boolean).join('\n');
   try{ await navigator.clipboard.writeText(text); alert('已复制'); }catch(e){ prompt('请手动复制', text); }
-};
+}
+const dmy = v => v ? v.split('-').reverse().join('/') : '';
+const head = () => ['service note: ' + $('note_no').value, $('customer_name').value, $('model').value, dmy($('date_in').value),
+  $('warranty').value === 'warranty' ? 'warranty ' + $('warranty_inv_no').value : 'no warranty'];
+const claim = () => $('claim_battery').value ? 'claim battery ' + $('claim_battery').value + ' x' + ($('claim_qty').value || 1) : '';
+$('copy').onclick = () => copyText([...head(), ...chosen.map(c => c.label + ' x' + c.qty), claim(), $('service_charge').value ? '工钱' + $('service_charge').value : '']);
+$('copyW').onclick = () => copyText([...head(), claim(), $('note').value]);
 $('hide').onclick = async () => {
   if(!confirm('隐藏这张单？')) return;
   ok(await db.from('service_notes').update({ hidden:true }).eq('id', cur.id)); await load();
