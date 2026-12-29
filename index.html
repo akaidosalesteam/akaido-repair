@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AKAIDO 维修单</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#DFE8CC;color:#1F2A27;font:15px system-ui,'Noto Sans SC',sans-serif}
+main{max-width:520px;margin:0 auto;padding:14px 14px 40px;display:flex;flex-direction:column;gap:12px}
+h1{font-size:22px;margin:0;flex:1}
+.card{background:#fff;border-radius:18px;padding:14px;display:flex;flex-direction:column;gap:10px}
+.row{display:flex;gap:8px;align-items:center}.row>*{flex:1;min-width:0}
+label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:#4A5B55}
+input,select,textarea{width:100%;min-height:44px;border:1px solid #C9D3B8;border-radius:11px;padding:8px 12px;font:inherit;background:#fff;color:#1F2A27}
+input[type=checkbox]{width:20px;min-height:20px;flex:none}
+button{min-height:44px;border:0;border-radius:12px;padding:8px 14px;font:inherit;background:#4A6630;color:#fff;cursor:pointer}
+button.soft{background:#EDF2E0;color:#2F4220}
+button.item{background:#F4F6EE;color:#1F2A27;text-align:left}
+.small{flex:none!important}
+.list{display:flex;flex-direction:column;gap:6px;max-height:240px;overflow:auto}
+.list:empty{display:none}
+.hint{font-size:13px;color:#4A5B55}
+label.row{flex-direction:row}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<section id="login" class="card">
+  <h1>AKAIDO 维修单</h1>
+  <label>Email<input id="email" type="email" autocomplete="username"></label>
+  <label>密码<input id="pass" type="password" autocomplete="current-password"></label>
+  <button id="loginBtn">登录</button>
+</section>
+
+<section id="home" hidden style="display:flex;flex-direction:column;gap:12px">
+  <div class="row"><h1>维修单</h1><button class="soft small" id="logout">登出</button></div>
+  <div class="hint" id="who"></div>
+  <button id="newBtn">开新维修单</button>
+  <input id="find" placeholder="搜索单号、客户、型号">
+  <div id="notes" style="display:flex;flex-direction:column;gap:8px"></div>
+</section>
+
+<section id="edit" hidden style="display:flex;flex-direction:column;gap:12px">
+  <div class="row"><h1 id="editTitle">新维修单</h1><button class="soft small" id="back">返回</button></div>
+  <div class="card">
+    <label>单号 No<input id="note_no" placeholder="A02551"></label>
+    <label>客户（搜索，或直接输入名字）<input id="customer_name" autocomplete="off"></label>
+    <div class="list" id="custList"></div>
+    <label>型号<input id="model" autocomplete="off" placeholder="输入型号搜索"></label>
+    <div class="list" id="modelList"></div>
+    <label>Serial No<input id="serial_no"></label>
+    <div class="row"><label>Date in<input id="date_in" type="date"></label><label>Date out<input id="date_out" type="date"></label></div>
+  </div>
+  <div class="card">
+    <div class="row">
+      <label>Warranty<select id="warranty"><option value="no_warranty">No warranty</option><option value="warranty">Warranty</option></select></label>
+      <label>Invoice no<input id="warranty_inv_no"></label>
+    </div>
+    <label class="row"><input type="checkbox" id="no_repair"><span>No repair</span></label>
+    <label>维修内容<textarea id="description" rows="3"></textarea></label>
+    <div class="row">
+      <label>工钱 (RM)<input id="service_charge" type="number" min="0" step="0.01"></label>
+      <label>状态<select id="status"><option value="in_progress">进行中</option><option value="done">已完成</option></select></label>
+    </div>
+  </div>
+  <div class="card">
+    <label>Spare part<input id="partQ" autocomplete="off" placeholder="搜索名称或 code"></label>
+    <div class="list" id="partList"></div>
+    <div id="chosen" style="display:flex;flex-direction:column;gap:6px"></div>
+    <div class="row"><input id="newName" placeholder="找不到？输入名称"><input id="newCode" placeholder="code（可空）"></div>
+    <button class="soft" id="addPart">新增这个 part</button>
+  </div>
+  <button id="save">保存维修单</button>
+  <button class="soft" id="copy">复制给楼上</button>
+  <button class="soft" id="hide" hidden>隐藏这张单</button>
+</section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const db = supabase.createClient('https://ukytgdqmhyfeaiecnacr.supabase.co','sb_publishable_0xvYTyLvmtksPSKTh3-BAQ_rKE0I9RH');
+const $ = id => document.getElementById(id);
+const FIELDS = ['note_no','customer_name','serial_no','date_in','date_out','warranty','warranty_inv_no','description','service_charge','status'];
+const key = s => s.toUpperCase().replace(/[\s_-]/g,'');
+let me, notes = [], models = [], parts = [], chosen = [], cur = null, custId = null, modelId = null, timer;
+
+function show(id){ ['login','home','edit'].forEach(s => $(s).hidden = s !== id); scrollTo(0,0); }
+function ok(res){ if(res.error){ alert('出错：' + res.error.message); throw res.error; } return res.data; }
+function item(text, fn){ const b = document.createElement('button'); b.className = 'item'; b.textContent = text; b.onclick = fn; return b; }
+
+async function start(){
+  const { data:{ session } } = await db.auth.getSession();
+  if(!session) return show('login');
+  me = ok(await db.from('repair_users').select('*').eq('user_id', session.user.id).maybeSingle());
+  if(!me){ await db.auth.signOut(); alert('这个帐号没有维修系统权限'); return show('login'); }
+  $('who').textContent = me.display_name + '（' + me.role + '）';
+  await load();
+}
+async function load(){
+  models = ok(await db.from('machine_models').select('id,name').eq('hidden',false).order('name'));
+  notes = ok(await db.from('service_notes').select('*, machine_models(name)').eq('hidden',false).order('created_at',{ascending:false}).limit(500));
+  renderNotes(); show('home');
+}
+function renderNotes(){
+  const q = $('find').value.toLowerCase();
+  const rows = notes.filter(n => [n.note_no, n.customer_name, n.machine_models?.name].join(' ').toLowerCase().includes(q));
+  $('notes').replaceChildren(...rows.map(n => item(
+    n.note_no + '　' + (n.status === 'done' ? '已完成' : '进行中') + '\n' + n.customer_name + '　' + (n.machine_models?.name || ''),
+    () => open(n))));
+  $('notes').querySelectorAll('button').forEach(b => b.style.whiteSpace = 'pre-line');
+  if(!rows.length) $('notes').textContent = q ? '没有符合的维修单' : '还没有维修单，按上面的按钮开第一张';
+}
+
+async function open(n){
+  cur = n; custId = n?.customer_id || null; modelId = n?.model_id || null; chosen = []; parts = [];
+  FIELDS.forEach(f => $(f).value = n?.[f] ?? '');
+  if(!n){ $('date_in').value = new Date().toLocaleDateString('en-CA'); $('warranty').value = 'no_warranty'; $('status').value = 'in_progress'; }
+  $('model').value = n?.machine_models?.name || '';
+  $('no_repair').checked = !!n?.no_repair;
+  ['partQ','newName','newCode'].forEach(f => $(f).value = '');
+  ['custList','modelList','partList'].forEach(f => $(f).replaceChildren());
+  $('editTitle').textContent = n ? n.note_no : '新维修单';
+  $('hide').hidden = !(n && me.role === 'manager');
+  if(n) chosen = ok(await db.from('service_note_parts').select('*, spare_parts(name,code)').eq('note_id', n.id))
+    .map(l => ({ id:l.id, part_id:l.part_id, manual_name:l.manual_name, qty:l.qty, label: l.spare_parts ? label(l.spare_parts) : l.manual_name }));
+  await loadParts(); renderChosen(); show('edit');
+}
+const label = p => (p.code ? p.code + '　' : '') + p.name;
+async function loadParts(){
+  parts = modelId ? ok(await db.from('spare_parts').select('id,code,name,diagram_no').eq('model_id',modelId).eq('hidden',false).order('diagram_no')) : [];
+}
+function renderParts(){
+  const q = $('partQ').value.toLowerCase();
+  const list = parts.filter(p => label(p).toLowerCase().includes(q)).map(p => item((p.diagram_no ? '#' + p.diagram_no + '　' : '') + label(p), () => addLine(p)));
+  if(!modelId) return $('partList').replaceChildren(item('请先选型号', () => $('model').focus()));
+  $('partList').replaceChildren(...list);
+}
+function addLine(p){
+  const old = chosen.find(c => c.part_id === p.id);
+  if(old) old.qty++; else chosen.push({ part_id:p.id, manual_name:null, qty:1, label:label(p) });
+  $('partQ').value = ''; $('partList').replaceChildren(); renderChosen();
+}
+function renderChosen(){
+  $('chosen').replaceChildren(...chosen.map((c,i) => {
+    const row = document.createElement('div'); row.className = 'row';
+    const name = document.createElement('span'); name.textContent = c.label;
+    const qty = document.createElement('input'); qty.type = 'number'; qty.min = 1; qty.value = c.qty; qty.className = 'small'; qty.style.width = '70px'; qty.setAttribute('aria-label','数量');
+    qty.onchange = () => c.qty = Math.max(1, parseInt(qty.value) || 1);
+    const del = item('移除', () => { chosen.splice(i,1); renderChosen(); }); del.classList.add('small');
+    row.append(name, qty, del); return row;
+  }));
+}
+
+async function pickModel(m){
+  modelId = m.id; $('model').value = m.name; $('modelList').replaceChildren();
+  chosen = []; renderChosen(); await loadParts();
+}
+async function newModel(name){
+  let res = await db.from('machine_models').insert({ name }).select('id,name').single();
+  if(res.error?.code === '23505') res = await db.from('machine_models').select('id,name').eq('name_key', key(name)).single();
+  const m = ok(res); if(!models.some(x => x.id === m.id)) models.push(m); pickModel(m);
+}
+$('model').oninput = () => {
+  if(modelId){ modelId = null; parts = []; chosen = []; renderChosen(); }
+  const name = $('model').value.trim(), k = key(name);
+  const list = k ? models.filter(m => key(m.name).includes(k)).slice(0,10).map(m => item(m.name, () => pickModel(m))) : [];
+  if(k && !models.some(m => key(m.name) === k)) list.push(item('新增型号：' + name, () => newModel(name)));
+  $('modelList').replaceChildren(...list);
+};
+$('customer_name').oninput = () => {
+  custId = null; clearTimeout(timer);
+  const q = $('customer_name').value.trim();
+  timer = setTimeout(async () => {
+    const rows = q.length < 2 ? [] : ok(await db.rpc('repair_search_customers',{ q }));
+    if(q !== $('customer_name').value.trim() || custId) return;
+    $('custList').replaceChildren(...rows.map(c => item([c.name, c.contact, c.phone].filter(Boolean).join('　'),
+      () => { custId = c.id; $('customer_name').value = c.name; $('custList').replaceChildren(); })));
+  }, 300);
+};
+$('partQ').oninput = $('partQ').onfocus = renderParts;
+$('addPart').onclick = async () => {
+  const name = $('newName').value.trim(), code = $('newCode').value.trim() || null;
+  if(!modelId) return alert('请先选型号');
+  if(!name) return alert('请输入 part 名称');
+  const p = ok(await db.from('spare_parts').insert({ model_id:modelId, name, code }).select('id,code,name').single());
+  parts.push(p); addLine(p); $('newName').value = $('newCode').value = '';
+};
+
+$('save').onclick = async () => {
+  const row = Object.fromEntries(FIELDS.map(f => [f, $(f).value.trim() || null]));
+  if(!row.note_no || !row.customer_name) return alert('单号和客户一定要填');
+  if(!row.date_in) return alert('请选 Date in');
+  if($('model').value.trim() && !modelId) return alert('请从列表点选型号，或按“新增型号”');
+  Object.assign(row, { customer_id:custId, model_id:modelId, no_repair:$('no_repair').checked });
+  $('save').disabled = true;
+  try{
+    const q = cur ? db.from('service_notes').update(row).eq('id', cur.id) : db.from('service_notes').insert(row);
+    const res = await q.select('*, machine_models(name)').single();
+    if(res.error?.code === '23505') return alert('这个单号已经用过了');
+    cur = ok(res);
+    const old = ok(await db.from('service_note_parts').select('id').eq('note_id', cur.id)).map(l => l.id);
+    if(chosen.length) ok(await db.from('service_note_parts').insert(chosen.map(c => ({ note_id:cur.id, part_id:c.part_id, manual_name:c.manual_name, qty:c.qty }))));
+    if(old.length) ok(await db.from('service_note_parts').delete().in('id', old));
+    await load(); alert('已保存');
+  } finally { $('save').disabled = false; }
+};
+$('copy').onclick = async () => {
+  const text = ['service note: ' + $('note_no').value, $('customer_name').value, $('model').value, $('date_in').value,
+    $('warranty').value === 'warranty' ? 'warranty ' + $('warranty_inv_no').value : 'no warranty',
+    ...chosen.map(c => c.label + ' x' + c.qty),
+    $('service_charge').value ? '工钱' + $('service_charge').value : ''].filter(Boolean).join('\n');
+  try{ await navigator.clipboard.writeText(text); alert('已复制'); }catch(e){ prompt('请手动复制', text); }
+};
+$('hide').onclick = async () => {
+  if(!confirm('隐藏这张单？')) return;
+  ok(await db.from('service_notes').update({ hidden:true }).eq('id', cur.id)); await load();
+};
+$('loginBtn').onclick = async () => {
+  const { error } = await db.auth.signInWithPassword({ email:$('email').value.trim(), password:$('pass').value });
+  if(error) return alert('登录失败：' + error.message);
+  $('pass').value = ''; start();
+};
+$('pass').onkeydown = e => { if(e.key === 'Enter') $('loginBtn').click(); };
+$('logout').onclick = async () => { await db.auth.signOut(); show('login'); };
+$('newBtn').onclick = () => open(null);
+$('back').onclick = () => show('home');
+$('find').oninput = renderNotes;
+start();
+</script>
+</body>
+</html>
