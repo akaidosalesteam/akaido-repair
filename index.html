@@ -169,9 +169,24 @@ async function loadParts(){
 }
 function renderParts(){
   const q = $('partQ').value.toLowerCase();
-  const list = parts.filter(p => label(p).toLowerCase().includes(q)).map(p => item((p.diagram_no ? '#' + p.diagram_no + '　' : '') + label(p), () => addLine(p)));
+  const list = parts.filter(p => label(p).toLowerCase().includes(q)).map(p => withEdit(item((p.diagram_no ? '#' + p.diagram_no + '　' : '') + label(p), () => addLine(p)), p));
   if(!modelId) return $('partList').replaceChildren(item('请先选型号', () => $('model').focus()));
   $('partList').replaceChildren(...list);
+}
+async function editPart(p){
+  const name = prompt('更正名称', p.name); if(name === null) return;
+  const code = prompt('更正 code（可留空）', p.code || ''); if(code === null) return;
+  if(!name.trim()) return alert('名称不能空');
+  const row = { name:name.trim(), code:code.trim() || null };
+  ok(await db.from('spare_parts').update(row).eq('id', p.id));
+  [...parts, ...tList].filter(x => x.id === p.id).forEach(x => Object.assign(x, row));
+  chosen.filter(c => c.part_id === p.id).forEach(c => c.label = label(row));
+  if(!$('edit').hidden){ renderParts(); renderChosen(); } else renderTear();
+}
+function withEdit(btn, p){
+  const row = document.createElement('div'); row.className = 'row'; row.style.flex = 'none';
+  const e = item('更正', () => editPart(p)); e.className = 'soft small';
+  row.append(btn, e); return row;
 }
 function addLine(p){
   const old = chosen.find(c => c.part_id === p.id);
@@ -296,7 +311,7 @@ function renderTear(){
   const rows = tList.filter(p => !q || String(p.diagram_no) === q || label(p).toLowerCase().includes(q)).map(p => {
     const b = item((picked.has(p.id) ? '● ' : '○ ') + (p.diagram_no ? '#' + p.diagram_no + '　' : '') + label(p) + (gone.has(p.id) ? '（' + gone.get(p.id) + ' 已拆）' : ''), () => toggle(p));
     if(picked.has(p.id)) b.classList.add('on');
-    b.disabled = gone.has(p.id); b.style.flex = 'none'; return b;
+    b.disabled = gone.has(p.id); return withEdit(b, p);
   });
   $('tParts').replaceChildren(...rows);
   if(!tModel) $('tParts').textContent = '请先选型号';
