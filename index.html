@@ -20,6 +20,9 @@ button.item{background:#F4F6EE;color:#1F2A27;text-align:left}
 .small{flex:none!important}
 .list{display:flex;flex-direction:column;gap:6px;max-height:240px;overflow:auto}
 .list:empty{display:none}
+.diagram{position:relative;isolation:isolate;background:#fff}.diagram img{display:block;width:100%}
+.hl{position:absolute;border-radius:30%;background:#E00000;mix-blend-mode:screen}.tint{background:#FFD6D6;mix-blend-mode:multiply}
+button.on{background:#FBE3E1;color:#1F2A27}button:disabled{opacity:.55}
 .hint{font-size:13px;color:#4A5B55}
 label.row{flex-direction:row}
 [hidden]{display:none!important}
@@ -38,6 +41,7 @@ label.row{flex-direction:row}
   <div class="row"><h1>维修单</h1><button class="soft small" id="logout">登出</button></div>
   <div class="hint" id="who"></div>
   <button id="newBtn">开新维修单</button>
+  <button class="soft" id="tearBtn">拆机记录</button>
   <input id="find" placeholder="搜索单号、客户、型号">
   <div id="notes" style="display:flex;flex-direction:column;gap:8px"></div>
 </section>
@@ -76,6 +80,26 @@ label.row{flex-direction:row}
   <button class="soft" id="copy">复制给楼上</button>
   <button class="soft" id="hide" hidden>隐藏这张单</button>
 </section>
+<section id="tear" hidden style="display:flex;flex-direction:column;gap:12px">
+  <div class="row"><h1>拆机记录</h1><button class="soft small" id="tBack">返回</button></div>
+  <div class="card">
+    <label>SN<input id="sn" autocomplete="off"></label>
+    <label>型号<input id="tModel" autocomplete="off" placeholder="输入型号搜索"></label>
+    <div class="list" id="tModelList"></div>
+  </div>
+  <div class="card" id="diagramCard" hidden><div class="diagram"><img id="dimg" alt="爆炸图"><div id="marks"></div></div></div>
+  <label id="upWrap" class="card" hidden>上传这个型号的爆炸图（manager）<input type="file" id="upload" accept="image/*"></label>
+  <div class="card">
+    <input id="tq" placeholder="搜索号码、名称或 code" aria-label="搜索 spare part">
+    <div id="tParts" style="display:flex;flex-direction:column;gap:6px;max-height:320px;overflow:auto"></div>
+    <div class="row"><input id="tName" placeholder="找不到？输入名称"><input id="tCode" placeholder="code（可空）"></div>
+    <button class="soft" id="tAdd">新增这个 part</button>
+  </div>
+  <button id="tSave">保存拆机记录</button>
+  <button class="soft" id="tNew">开下一台</button>
+  <button class="soft" id="tHide" hidden>隐藏这笔记录</button>
+  <div class="card"><b>最近的拆机记录（点开可更正）</b><div id="history" class="list"></div></div>
+</section>
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
@@ -86,7 +110,7 @@ const FIELDS = ['note_no','customer_name','serial_no','date_in','date_out','warr
 const key = s => s.toUpperCase().replace(/[\s_-]/g,'');
 let me, notes = [], models = [], parts = [], chosen = [], cur = null, custId = null, modelId = null, timer;
 
-function show(id){ ['login','home','edit'].forEach(s => $(s).hidden = s !== id); scrollTo(0,0); }
+function show(id){ ['login','home','edit','tear'].forEach(s => $(s).hidden = s !== id); scrollTo(0,0); }
 function ok(res){ if(res.error){ alert('出错：' + res.error.message); throw res.error; } return res.data; }
 function item(text, fn){ const b = document.createElement('button'); b.className = 'item'; b.textContent = text; b.onclick = fn; return b; }
 
@@ -227,6 +251,110 @@ $('logout').onclick = async () => { await db.auth.signOut(); show('login'); };
 $('newBtn').onclick = () => open(null);
 $('back').onclick = () => show('home');
 $('find').oninput = renderNotes;
+let tears = [], tCur = null, tModel = null, tList = [], spots = [], picked = new Set();
+async function openTears(){
+  tears = ok(await db.from('teardowns').select('*, machine_models(name), teardown_parts(id,part_id,manual_name,qty)').eq('hidden',false).order('torn_at',{ascending:false}).limit(1000));
+  $('history').replaceChildren(...tears.slice(0,50).map(t => item(t.sn + '　' + (t.machine_models?.name || '') + '　' + new Date(t.torn_at).toLocaleDateString('en-GB'), () => editTear(t))));
+  show('tear');
+}
+async function setModel(m){
+  tModel = m?.id || null; tList = []; spots = []; picked = new Set();
+  $('tModelList').replaceChildren(); $('diagramCard').hidden = true; $('upWrap').hidden = !(m && me.role === 'manager');
+  if(m){
+    $('tModel').value = m.name;
+    tList = ok(await db.from('spare_parts').select('id,code,name,diagram_no,set_label').eq('model_id',m.id).eq('hidden',false).order('diagram_no'));
+    if(tList.length) spots = ok(await db.from('part_hotspots').select('*').in('part_id', tList.map(p => p.id)));
+    const path = ok(await db.from('machine_models').select('diagram_path').eq('id',m.id).single()).diagram_path;
+    if(path){ $('dimg').src = ok(await db.storage.from('diagrams').createSignedUrl(path,3600)).signedUrl; $('diagramCard').hidden = false; }
+  }
+  renderTear();
+}
+function removedMap(){
+  const sn = $('sn').value.trim().toUpperCase(), map = new Map();
+  tears.filter(t => t.id !== tCur?.id && t.model_id === tModel && t.sn.toUpperCase() === sn)
+    .forEach(t => t.teardown_parts.forEach(l => map.set(l.part_id, new Date(t.torn_at).toLocaleDateString('en-GB'))));
+  return map;
+}
+function renderTear(){
+  const gone = removedMap(), q = $('tq').value.trim().toLowerCase();
+  gone.forEach((d,id) => picked.delete(id));
+  const rows = tList.filter(p => !q || String(p.diagram_no) === q || label(p).toLowerCase().includes(q)).map(p => {
+    const b = item((picked.has(p.id) ? '● ' : '○ ') + (p.diagram_no ? '#' + p.diagram_no + '　' : '') + label(p) + (gone.has(p.id) ? '（' + gone.get(p.id) + ' 已拆）' : ''), () => toggle(p));
+    if(picked.has(p.id)) b.classList.add('on');
+    b.disabled = gone.has(p.id); b.style.flex = 'none'; return b;
+  });
+  $('tParts').replaceChildren(...rows);
+  if(!tModel) $('tParts').textContent = '请先选型号';
+  $('marks').replaceChildren(...spots.filter(h => picked.has(h.part_id)).flatMap(h => ['hl','hl tint'].map(c => {
+    const d = document.createElement('div'); d.className = c;
+    Object.assign(d.style, { left:h.x+'%', top:h.y+'%', width:h.w+'%', height:h.h+'%' }); return d;
+  })));
+  $('tSave').textContent = '保存拆机记录（已选 ' + picked.size + ' 个）';
+}
+function toggle(p){
+  const on = !picked.has(p.id), gone = removedMap();
+  let group = p.set_label ? tList.filter(x => x.set_label === p.set_label && !gone.has(x.id)) : [p];
+  if(group.length > 1 && !confirm(p.set_label + ' 是一套，整套' + (on ? '选上' : '取消') + '？')) group = [p];
+  group.forEach(x => on ? picked.add(x.id) : picked.delete(x.id));
+  renderTear();
+}
+async function editTear(t){
+  tCur = t; $('sn').value = t.sn; $('tq').value = '';
+  await setModel({ id:t.model_id, name:t.machine_models.name });
+  picked = new Set(t.teardown_parts.map(l => l.part_id).filter(Boolean));
+  $('tHide').hidden = me.role !== 'manager'; renderTear(); scrollTo(0,0);
+}
+function resetTear(){ tCur = null; $('sn').value = $('tModel').value = $('tq').value = ''; $('tHide').hidden = true; setModel(null); }
+async function addModel(name){
+  let res = await db.from('machine_models').insert({ name }).select('id,name').single();
+  if(res.error?.code === '23505') res = await db.from('machine_models').select('id,name').eq('name_key', key(name)).single();
+  const m = ok(res); if(!models.some(x => x.id === m.id)) models.push(m); setModel(m);
+}
+$('tModel').oninput = () => {
+  const name = $('tModel').value.trim(), k = key(name);
+  if(tModel) setModel(null);
+  const list = k ? models.filter(m => key(m.name).includes(k)).slice(0,10).map(m => item(m.name, () => setModel(m))) : [];
+  if(k && !models.some(m => key(m.name) === k)) list.push(item('新增型号：' + name, () => addModel(name)));
+  $('tModelList').replaceChildren(...list);
+};
+$('sn').oninput = $('tq').oninput = renderTear;
+$('tAdd').onclick = async () => {
+  const name = $('tName').value.trim(), code = $('tCode').value.trim() || null;
+  if(!tModel) return alert('请先选型号');
+  if(!name) return alert('请输入 part 名称');
+  const p = ok(await db.from('spare_parts').insert({ model_id:tModel, name, code }).select('id,code,name,diagram_no,set_label').single());
+  tList.push(p); picked.add(p.id); $('tName').value = $('tCode').value = ''; renderTear();
+};
+$('tSave').onclick = async () => {
+  const sn = $('sn').value.trim();
+  if(!sn || !tModel) return alert('SN 和型号一定要填');
+  if(!picked.size) return alert('请至少选一个拆出的 part');
+  $('tSave').disabled = true;
+  try{
+    const row = { sn, model_id:tModel };
+    const q = tCur ? db.from('teardowns').update(row).eq('id', tCur.id) : db.from('teardowns').insert(row);
+    tCur = ok(await q.select().single());
+    const old = ok(await db.from('teardown_parts').select('id,part_id,qty').eq('teardown_id', tCur.id));
+    ok(await db.from('teardown_parts').insert([...picked].map(id => ({ teardown_id:tCur.id, part_id:id, qty:old.find(o => o.part_id === id)?.qty || 1 }))));
+    if(old.length) ok(await db.from('teardown_parts').delete().in('id', old.map(o => o.id)));
+    alert('已保存'); resetTear(); await openTears();
+  } finally { $('tSave').disabled = false; }
+};
+$('upload').onchange = async () => {
+  const f = $('upload').files[0]; if(!f || !tModel) return;
+  const path = tModel + '/' + Date.now() + '.' + f.name.split('.').pop();
+  ok(await db.storage.from('diagrams').upload(path, f));
+  ok(await db.from('machine_models').update({ diagram_path:path }).eq('id', tModel));
+  $('upload').value = ''; const keep = new Set(picked);
+  await setModel({ id:tModel, name:$('tModel').value }); picked = keep; renderTear();
+};
+$('tHide').onclick = async () => {
+  if(!confirm('隐藏这笔记录？')) return;
+  ok(await db.from('teardowns').update({ hidden:true }).eq('id', tCur.id)); resetTear(); await openTears();
+};
+$('tearBtn').onclick = () => { resetTear(); openTears(); };
+$('tNew').onclick = resetTear;
+$('tBack').onclick = () => show('home');
 start();
 </script>
 </body>
