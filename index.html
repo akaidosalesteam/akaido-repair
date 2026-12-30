@@ -22,10 +22,13 @@ button.item{background:#F4F6EE;color:#1F2A27;text-align:left}
 .list:empty{display:none}
 .diagram{background:#fff}.diagram img{display:block;width:100%}
 button.on{background:#FBE3E1;color:#1F2A27}button:disabled{opacity:.55}
-.addbox{display:flex;flex-direction:column;gap:8px;padding:12px;border:2px dashed #8AA063;border-radius:16px;background:#EDF2E0 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='44' height='44' fill='none' stroke='%234A6630' stroke-opacity='.16' stroke-width='1.5'%3E%3Cpath d='M11 4l7 4v8l-7 4-7-4V8z'/%3E%3Ccircle cx='11' cy='12' r='3'/%3E%3Cpath d='M33 26l7 4v8l-7 4-7-4v-8z'/%3E%3Ccircle cx='33' cy='34' r='3'/%3E%3C/svg%3E")}
+.addbox{padding:12px;border:2px dashed #8AA063;border-radius:16px;background:#EDF2E0 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='44' height='44' fill='none' stroke='%234A6630' stroke-opacity='.16' stroke-width='1.5'%3E%3Cpath d='M11 4l7 4v8l-7 4-7-4V8z'/%3E%3Ccircle cx='11' cy='12' r='3'/%3E%3Cpath d='M33 26l7 4v8l-7 4-7-4v-8z'/%3E%3Ccircle cx='33' cy='34' r='3'/%3E%3C/svg%3E")}
 input[type=date]{-webkit-appearance:none;appearance:none;display:block;max-width:100%;min-width:0}
 input[type=date]::-webkit-date-and-time-value{text-align:left;margin:0}
-.addbox button{background:#4A6630;color:#fff}
+.addbox>:not(summary){margin-top:8px}
+summary{cursor:pointer;font-weight:700;min-height:32px;line-height:32px;user-select:none;-webkit-user-select:none}
+details[open]>.diagram{margin-top:8px}
+.addbox button{width:100%;background:#4A6630;color:#fff}
 .hint{font-size:13px;color:#4A5B55}
 label.row{flex-direction:row}
 [hidden]{display:none!important}
@@ -77,8 +80,8 @@ label.row{flex-direction:row}
     <label>Spare part<input id="partQ" autocomplete="off" placeholder="搜索名称或 code"></label>
     <div class="list" id="partList"></div>
     <div id="chosen" style="display:flex;flex-direction:column;gap:6px"></div>
-    <div class="addbox"><b>列表里找不到？在这里新增</b><div class="row"><input id="newName" placeholder="part 名称"><input id="newCode" placeholder="code（可空）"></div>
-    <button class="soft" id="addPart">新增这个 part</button></div>
+    <details class="addbox"><summary>列表里找不到？在这里新增</summary><div class="row"><input id="newName" placeholder="part 名称"><input id="newCode" placeholder="code（可空）"></div>
+    <button class="soft" id="addPart">新增这个 part</button></details>
   </div>
   <div class="card">
     <div class="row"><label>Claim battery<input id="claim_battery"></label><label>Claim qty<input id="claim_qty" type="number" min="0"></label></div>
@@ -99,12 +102,12 @@ label.row{flex-direction:row}
     <label>型号<input id="tModel" autocomplete="off" placeholder="输入型号搜索"></label>
     <div class="list" id="tModelList"></div>
   </div>
-  <div class="card" id="diagramCard" hidden><div class="diagram"><img id="dimg" alt="爆炸图"></div></div>
+  <div class="card" id="diagramCard" hidden><details open><summary>爆炸图（点这里收起 / 展开）</summary><div class="diagram"><img id="dimg" alt="爆炸图"></div></details></div>
   <div class="card">
     <input id="tq" placeholder="搜索号码、名称或 code" aria-label="搜索 spare part">
     <div id="tParts" style="display:flex;flex-direction:column;gap:6px;max-height:320px;overflow:auto"></div>
-    <div class="addbox"><b>列表里找不到？在这里新增</b><div class="row"><input id="tName" placeholder="part 名称"><input id="tCode" placeholder="code（可空）"></div>
-    <button class="soft" id="tAdd">新增这个 part</button></div>
+    <details class="addbox"><summary>列表里找不到？在这里新增</summary><div class="row"><input id="tName" placeholder="part 名称"><input id="tCode" placeholder="code（可空）"></div>
+    <button class="soft" id="tAdd">新增这个 part</button></details>
   </div>
   <button id="tSave">保存拆机记录</button>
   <button class="soft" id="tNew">开下一台</button>
