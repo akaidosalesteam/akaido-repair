@@ -121,6 +121,8 @@ label.row{flex-direction:row}
 <section id="mlist" hidden style="display:flex;flex-direction:column;gap:12px">
   <div class="row"><h1>机器型号列表</h1><button class="soft small" id="mBack">返回</button></div>
   <button id="mNew">新增机器</button>
+  <label class="card">批量导入（选导入文件 .json）<input type="file" id="mImport" accept=".json,application/json"></label>
+  <div class="hint" id="mImportMsg"></div>
   <input id="mFind" placeholder="搜索型号" aria-label="搜索型号">
   <div id="mRows" style="display:flex;flex-direction:column;gap:8px"></div>
 </section>
@@ -653,6 +655,36 @@ $('fDone').onclick = async () => { await saving; $('framer').hidden = true; };
 const setZoom = z => { zoom = Math.min(400, Math.max(100,z)); $('fStage').style.width = zoom + '%'; };
 $('fIn').onclick = () => setZoom(zoom+50);
 $('fOut').onclick = () => setZoom(zoom-50);
+$('mImport').onchange = async () => {
+  const f = $('mImport').files[0]; if(!f) return;
+  const msg = $('mImportMsg'), log = [];
+  $('mImport').disabled = true;
+  try{
+    for(const d of JSON.parse(await f.text())){
+      msg.textContent = '导入中：' + d.name + '…';
+      let m = ok(await db.from('machine_models').select('id,hidden,diagram_path').eq('name_key', key(d.name)).maybeSingle());
+      if(m?.hidden){ log.push(d.name + '：已隐藏，跳过（请先恢复或删除）'); continue; }
+      if(!m) m = ok(await db.from('machine_models').insert({ name:d.name }).select('id,diagram_path').single());
+      let have = ok(await db.from('spare_parts').select('id,name,diagram_no').eq('model_id',m.id));
+      // 上次导到一半的型号：没有任何红框才接着补，避免覆盖你们改过的资料
+      if(have.length && ok(await db.from('part_hotspots').select('id').in('part_id', have.map(p => p.id))).length){ log.push(d.name + '：已经有了，跳过'); continue; }
+      if(!m.diagram_path){
+        const blob = await (await fetch(d.image)).blob(), path = m.id + '/' + Date.now() + '.' + blob.type.split('/')[1];
+        ok(await db.storage.from('diagrams').upload(path, blob, { contentType:blob.type }));
+        ok(await db.from('machine_models').update({ diagram_path:path }).eq('id',m.id));
+      }
+      if(!have.length) have = ok(await db.from('spare_parts').insert(d.parts.map(p => ({ model_id:m.id, diagram_no:p.diagram_no, code:p.code, name:p.name }))).select('id,name,diagram_no'));
+      const pairs = d.parts.map(p => [p, have.find(h => h.name === p.name && h.diagram_no === p.diagram_no)]).filter(x => x[1]);
+      const prices = pairs.filter(([p]) => p.price !== null).map(([p,h]) => ({ part_id:h.id, price:p.price }));
+      if(prices.length) ok(await db.from('part_prices').upsert(prices));
+      const spots = pairs.flatMap(([p,h]) => p.boxes.map(([x,y,w,hh]) => ({ part_id:h.id, x, y, w, h:hh })));
+      if(spots.length) ok(await db.from('part_hotspots').insert(spots));
+      log.push(d.name + '：完成（' + d.parts.length + ' 个 part）');
+    }
+    await openList(); msg.textContent = log.join('　｜　');
+  }catch(e){ msg.textContent = log.concat('出错：' + e.message + '，可以再选一次文件继续').join('　｜　'); }
+  finally{ $('mImport').disabled = false; $('mImport').value = ''; }
+};
 $('mBtn').onclick = openList;
 $('mNew').onclick = () => editModel(null);
 $('mBack').onclick = () => show('home');
