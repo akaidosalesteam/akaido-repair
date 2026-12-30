@@ -37,11 +37,18 @@ label:has(>#sn),label:has(>#tModel){font-size:16px;font-weight:700}
 #tPlus{width:44px;height:44px;padding:0;border-radius:50%;font-size:26px;line-height:1}
 #tForm{display:flex;flex-direction:column;gap:12px}
 #history{max-height:none}
+#tabs button{background:#fff;color:#2F4220;font-weight:700;padding:8px 4px}
+#tabs button.active{background:#4A6630;color:#fff}
 [hidden]{display:none!important}
 </style>
 </head>
 <body>
 <main>
+<nav id="tabs" class="row" hidden>
+  <button id="homeTab">维修单</button>
+  <button id="tearBtn">拆机记录</button>
+  <button id="mBtn" hidden>机器型号列表</button>
+</nav>
 <section id="login" class="card">
   <h1>AKAIDO 维修单</h1>
   <label>Email<input id="email" type="email" autocomplete="username"></label>
@@ -50,11 +57,8 @@ label:has(>#sn),label:has(>#tModel){font-size:16px;font-weight:700}
 </section>
 
 <section id="home" hidden style="display:flex;flex-direction:column;gap:12px">
-  <div class="row"><h1>维修单</h1><button class="soft small" id="logout">登出</button></div>
-  <div class="hint" id="who"></div>
+  <div class="row"><div class="hint" id="who"></div><button class="soft small" id="logout">登出</button></div>
   <button id="newBtn">开新维修单</button>
-  <button class="soft" id="tearBtn">拆机记录</button>
-  <button class="soft" id="mBtn" hidden>机器型号列表</button>
   <input id="find" placeholder="搜索单号、客户、型号">
   <div id="notes" style="display:flex;flex-direction:column;gap:8px"></div>
 </section>
@@ -102,7 +106,7 @@ label:has(>#sn),label:has(>#tModel){font-size:16px;font-weight:700}
   <button class="soft" id="hide" hidden>隐藏这张单</button>
 </section>
 <section id="tear" hidden style="display:flex;flex-direction:column;gap:12px">
-  <div class="row"><h1>拆机记录</h1><button class="small" id="tPlus" aria-label="新增拆机记录">＋</button><span></span><button class="soft small" id="tBack">返回</button></div>
+  <div class="row"><h1 id="tTitle">拆机记录</h1><span></span><button class="small" id="tPlus" aria-label="新增拆机记录">＋</button><button class="soft small" id="tBack">返回</button></div>
   <div id="tForm" hidden>
   <div class="card">
     <label>SN<input id="sn" autocomplete="off"></label>
@@ -122,7 +126,6 @@ label:has(>#sn),label:has(>#tModel){font-size:16px;font-weight:700}
   <div class="card" id="tHistory"><b>最近的拆机记录（点开可更正）</b><div id="history" class="list"></div></div>
 </section>
 <section id="mlist" hidden style="display:flex;flex-direction:column;gap:12px">
-  <div class="row"><h1>机器型号列表</h1><button class="soft small" id="mBack">返回</button></div>
   <button id="mNew">新增机器</button>
   <label class="card">批量导入（选导入文件 .json）<input type="file" id="mImport" accept=".json,application/json"></label>
   <div class="hint" id="mImportMsg"></div>
@@ -157,7 +160,10 @@ const FIELDS = ['note_no','customer_name','serial_no','date_in','date_out','warr
 const key = s => s.toUpperCase().replace(/[\s_-]/g,'');
 let me, notes = [], models = [], parts = [], chosen = [], cur = null, custId = null, modelId = null, timer;
 
-function show(id){ ['login','home','edit','tear','mlist','medit'].forEach(s => $(s).hidden = s !== id); scrollTo(0,0); }
+function show(id){ ['login','home','edit','tear','mlist','medit'].forEach(s => $(s).hidden = s !== id); 
+  $('tabs').hidden = !['home','tear','mlist'].includes(id);
+  [['home','homeTab'],['tear','tearBtn'],['mlist','mBtn']].forEach(([s,b]) => $(b).classList.toggle('active', s === id));
+  scrollTo(0,0); }
 function ok(res){ if(res.error){ alert('出错：' + res.error.message); throw res.error; } return res.data; }
 function item(text, fn){ const b = document.createElement('button'); b.className = 'item'; b.textContent = text; b.onclick = fn; return b; }
 
@@ -318,7 +324,8 @@ $('newBtn').onclick = () => open(null);
 $('back').onclick = () => show('home');
 $('find').oninput = renderNotes;
 // true = 只显示表格；false = 只显示记录清单
-function tView(form){ $('tForm').hidden = !form; $('tHistory').hidden = $('tPlus').hidden = form; scrollTo(0,0); }
+function tView(form){ $('tForm').hidden = !form; $('tHistory').hidden = $('tPlus').hidden = $('tabs').hidden = form;
+  $('tTitle').hidden = $('tBack').hidden = !form; scrollTo(0,0); }
 let tears = [], tCur = null, tModel = null, tList = [], picked = new Set();
 async function openTears(){
   tears = ok(await db.from('teardowns').select('*, machine_models(name), teardown_parts(id,part_id,manual_name,qty)').eq('hidden',false).order('torn_at',{ascending:false}).limit(1000));
@@ -406,7 +413,8 @@ $('tSave').onclick = async () => {
 $('tearBtn').onclick = () => { resetTear(); openTears(); };
 $('tNew').onclick = resetTear;
 $('tPlus').onclick = () => { resetTear(); tView(true); };
-$('tBack').onclick = () => { if($('tForm').hidden) return show('home'); resetTear(); tView(false); };
+$('tBack').onclick = () => { resetTear(); tView(false); };
+$('homeTab').onclick = load;
 // pages: 每页的文字项目 [{s,x,y}]，返回 spare part 列表
 function parseParts(pages){
   let col = null; const out = [], sets = [];
@@ -590,7 +598,6 @@ $('mImport').onchange = async () => {
 };
 $('mBtn').onclick = openList;
 $('mNew').onclick = () => editModel(null);
-$('mBack').onclick = () => show('home');
 $('mClose').onclick = openList;
 $('mFind').oninput = renderList;
 start();
