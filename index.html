@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>AKAIDO 维修单</title>
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#DFE8CC;color:#1F2A27;font:15px system-ui,'Noto Sans SC',sans-serif}
@@ -49,6 +51,7 @@ button.note{background:#fff;display:flex;justify-content:space-between;align-ite
 <body>
 <main>
 <header id="top" class="row" hidden>
+  <img src="icon.png" alt="" class="small" style="width:52px;height:52px;border-radius:12px">
   <div><h1>AKAIDO 维修单</h1><div class="hint" id="who"></div></div>
   <button class="soft small" id="logout">登出</button>
 </header>
@@ -58,6 +61,7 @@ button.note{background:#fff;display:flex;justify-content:space-between;align-ite
   <button id="mBtn" hidden>机器型号</button>
 </nav>
 <section id="login" class="card">
+  <img src="logo.webp" alt="AKAIDO Repair" style="width:100%;max-width:320px;align-self:center;border-radius:16px">
   <h1>AKAIDO 维修单</h1>
   <label>Email<input id="email" type="email" autocomplete="username"></label>
   <label>密码<input id="pass" type="password" autocomplete="current-password"></label>
