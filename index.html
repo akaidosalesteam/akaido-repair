@@ -31,6 +31,12 @@ details[open]>.diagram{margin-top:8px}
 .addbox button{width:100%;background:#4A6630;color:#fff}
 .hint{font-size:13px;color:#4A5B55}
 label.row{flex-direction:row}
+#sn,#tModel{font-size:22px;font-weight:700;min-height:52px}
+label:has(>#sn),label:has(>#tModel){font-size:16px;font-weight:700}
+#tear h1{flex:none}
+#tPlus{width:44px;height:44px;padding:0;border-radius:50%;font-size:26px;line-height:1}
+#tForm{display:flex;flex-direction:column;gap:12px}
+#history{max-height:none}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -96,7 +102,8 @@ label.row{flex-direction:row}
   <button class="soft" id="hide" hidden>隐藏这张单</button>
 </section>
 <section id="tear" hidden style="display:flex;flex-direction:column;gap:12px">
-  <div class="row"><h1>拆机记录</h1><button class="soft small" id="tBack">返回</button></div>
+  <div class="row"><h1>拆机记录</h1><button class="small" id="tPlus" aria-label="新增拆机记录">＋</button><span></span><button class="soft small" id="tBack">返回</button></div>
+  <div id="tForm" hidden>
   <div class="card">
     <label>SN<input id="sn" autocomplete="off"></label>
     <label>型号<input id="tModel" autocomplete="off" placeholder="输入型号搜索"></label>
@@ -111,8 +118,8 @@ label.row{flex-direction:row}
   </div>
   <button id="tSave">保存拆机记录</button>
   <button class="soft" id="tNew">开下一台</button>
-  <button class="soft" id="tHide" hidden>隐藏这笔记录</button>
-  <div class="card"><b>最近的拆机记录（点开可更正）</b><div id="history" class="list"></div></div>
+  </div>
+  <div class="card" id="tHistory"><b>最近的拆机记录（点开可更正）</b><div id="history" class="list"></div></div>
 </section>
 <section id="mlist" hidden style="display:flex;flex-direction:column;gap:12px">
   <div class="row"><h1>机器型号列表</h1><button class="soft small" id="mBack">返回</button></div>
@@ -310,11 +317,13 @@ $('logout').onclick = async () => { await db.auth.signOut(); show('login'); };
 $('newBtn').onclick = () => open(null);
 $('back').onclick = () => show('home');
 $('find').oninput = renderNotes;
+// true = 只显示表格；false = 只显示记录清单
+function tView(form){ $('tForm').hidden = !form; $('tHistory').hidden = $('tPlus').hidden = form; scrollTo(0,0); }
 let tears = [], tCur = null, tModel = null, tList = [], picked = new Set();
 async function openTears(){
   tears = ok(await db.from('teardowns').select('*, machine_models(name), teardown_parts(id,part_id,manual_name,qty)').eq('hidden',false).order('torn_at',{ascending:false}).limit(1000));
   $('history').replaceChildren(...tears.slice(0,50).map(t => item(t.sn + '　' + (t.machine_models?.name || '') + '　' + new Date(t.torn_at).toLocaleDateString('en-GB'), () => editTear(t))));
-  show('tear');
+  show('tear'); tView(false);
 }
 async function setModel(m){
   tModel = m?.id || null; tList = []; picked = new Set();
@@ -356,9 +365,9 @@ async function editTear(t){
   tCur = t; $('sn').value = t.sn; $('tq').value = '';
   await setModel({ id:t.model_id, name:t.machine_models.name });
   picked = new Set(t.teardown_parts.map(l => l.part_id).filter(Boolean));
-  $('tHide').hidden = me.role !== 'manager'; renderTear(); scrollTo(0,0);
+  renderTear(); tView(true);
 }
-function resetTear(){ tCur = null; $('sn').value = $('tModel').value = $('tq').value = ''; $('tHide').hidden = true; setModel(null); }
+function resetTear(){ tCur = null; $('sn').value = $('tModel').value = $('tq').value = ''; setModel(null); }
 async function addModel(name){
   let res = await db.from('machine_models').insert({ name }).select('id,name').single();
   if(res.error?.code === '23505') res = await db.from('machine_models').select('id,name').eq('name_key', key(name)).single();
@@ -394,13 +403,10 @@ $('tSave').onclick = async () => {
     alert('已保存'); resetTear(); await openTears();
   } finally { $('tSave').disabled = false; }
 };
-$('tHide').onclick = async () => {
-  if(!confirm('隐藏这笔记录？')) return;
-  ok(await db.from('teardowns').update({ hidden:true }).eq('id', tCur.id)); resetTear(); await openTears();
-};
 $('tearBtn').onclick = () => { resetTear(); openTears(); };
 $('tNew').onclick = resetTear;
-$('tBack').onclick = () => show('home');
+$('tPlus').onclick = () => { resetTear(); tView(true); };
+$('tBack').onclick = () => { if($('tForm').hidden) return show('home'); resetTear(); tView(false); };
 // pages: 每页的文字项目 [{s,x,y}]，返回 spare part 列表
 function parseParts(pages){
   let col = null; const out = [], sets = [];
