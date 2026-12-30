@@ -34,20 +34,28 @@ label.row{flex-direction:row}
 #sn,#tModel{font-size:22px;font-weight:700;min-height:52px}
 label:has(>#sn),label:has(>#tModel){font-size:16px;font-weight:700}
 #tear h1{flex:none}
-#tPlus{width:44px;height:44px;padding:0;border-radius:50%;font-size:26px;line-height:1}
 #tForm{display:flex;flex-direction:column;gap:12px}
 #history{max-height:none}
-#tabs button{background:#fff;color:#2F4220;font-weight:700;padding:8px 4px}
+#tabs{background:#fff;border-radius:15px;padding:4px;gap:4px}
+#tabs button{background:transparent;color:#4A5B55;font-weight:700;padding:8px 4px}
 #tabs button.active{background:#4A6630;color:#fff}
+.round{width:44px;height:44px;padding:0;border-radius:50%;font-size:26px;line-height:1}
+button.note{background:#fff;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 14px}
+.note b{font-size:17px}.note small{display:block;color:#4A5B55;font-size:14px}
+.badge{flex:none;font-size:12px;font-weight:700;padding:3px 10px;border-radius:99px;background:#FCEBCB;color:#7A4B00}.badge.done{background:#DDEFCF;color:#2F4220}
 [hidden]{display:none!important}
 </style>
 </head>
 <body>
 <main>
+<header id="top" class="row" hidden>
+  <div><h1>AKAIDO 维修单</h1><div class="hint" id="who"></div></div>
+  <button class="soft small" id="logout">登出</button>
+</header>
 <nav id="tabs" class="row" hidden>
   <button id="homeTab">维修单</button>
   <button id="tearBtn">拆机记录</button>
-  <button id="mBtn" hidden>机器型号列表</button>
+  <button id="mBtn" hidden>机器型号</button>
 </nav>
 <section id="login" class="card">
   <h1>AKAIDO 维修单</h1>
@@ -57,9 +65,7 @@ label:has(>#sn),label:has(>#tModel){font-size:16px;font-weight:700}
 </section>
 
 <section id="home" hidden style="display:flex;flex-direction:column;gap:12px">
-  <div class="row"><div class="hint" id="who"></div><button class="soft small" id="logout">登出</button></div>
-  <button id="newBtn">开新维修单</button>
-  <input id="find" placeholder="搜索单号、客户、型号">
+  <div class="row"><input id="find" placeholder="搜索单号、客户、型号"><button class="small round" id="newBtn" aria-label="开新维修单">＋</button></div>
   <div id="notes" style="display:flex;flex-direction:column;gap:8px"></div>
 </section>
 
@@ -106,7 +112,7 @@ label:has(>#sn),label:has(>#tModel){font-size:16px;font-weight:700}
   <button class="soft" id="hide" hidden>隐藏这张单</button>
 </section>
 <section id="tear" hidden style="display:flex;flex-direction:column;gap:12px">
-  <div class="row"><h1 id="tTitle">拆机记录</h1><span></span><button class="small" id="tPlus" aria-label="新增拆机记录">＋</button><button class="soft small" id="tBack">返回</button></div>
+  <div class="row" id="tBar"><h1>拆机记录</h1><span></span><button class="soft small" id="tBack">返回</button></div>
   <div id="tForm" hidden>
   <div class="card">
     <label>SN<input id="sn" autocomplete="off"></label>
@@ -123,13 +129,12 @@ label:has(>#sn),label:has(>#tModel){font-size:16px;font-weight:700}
   <button id="tSave">保存拆机记录</button>
   <button class="soft" id="tNew">开下一台</button>
   </div>
-  <div class="card" id="tHistory"><b>最近的拆机记录（点开可更正）</b><div id="history" class="list"></div></div>
+  <div class="card" id="tHistory"><div class="row"><b>最近的拆机记录（点开可更正）</b><button class="small round" id="tPlus" aria-label="新增拆机记录">＋</button></div><div id="history" class="list"></div></div>
 </section>
 <section id="mlist" hidden style="display:flex;flex-direction:column;gap:12px">
-  <button id="mNew">新增机器</button>
   <label class="card">批量导入（选导入文件 .json）<input type="file" id="mImport" accept=".json,application/json"></label>
   <div class="hint" id="mImportMsg"></div>
-  <input id="mFind" placeholder="搜索型号" aria-label="搜索型号">
+  <div class="row"><input id="mFind" placeholder="搜索型号" aria-label="搜索型号"><button class="small round" id="mNew" aria-label="新增机器">＋</button></div>
   <div id="mRows" style="display:flex;flex-direction:column;gap:8px"></div>
 </section>
 <section id="medit" hidden style="display:flex;flex-direction:column;gap:12px">
@@ -161,7 +166,7 @@ const key = s => s.toUpperCase().replace(/[\s_-]/g,'');
 let me, notes = [], models = [], parts = [], chosen = [], cur = null, custId = null, modelId = null, timer;
 
 function show(id){ ['login','home','edit','tear','mlist','medit'].forEach(s => $(s).hidden = s !== id); 
-  $('tabs').hidden = !['home','tear','mlist'].includes(id);
+  $('top').hidden = $('tabs').hidden = !['home','tear','mlist'].includes(id);
   [['home','homeTab'],['tear','tearBtn'],['mlist','mBtn']].forEach(([s,b]) => $(b).classList.toggle('active', s === id));
   scrollTo(0,0); }
 function ok(res){ if(res.error){ alert('出错：' + res.error.message); throw res.error; } return res.data; }
@@ -184,11 +189,14 @@ async function load(){
 function renderNotes(){
   const q = $('find').value.toLowerCase();
   const rows = notes.filter(n => [n.note_no, n.customer_name, n.machine_models?.name].join(' ').toLowerCase().includes(q));
-  $('notes').replaceChildren(...rows.map(n => item(
-    n.note_no + '　' + (n.status === 'done' ? '已完成' : '进行中') + '\n' + n.customer_name + '　' + (n.machine_models?.name || ''),
-    () => open(n))));
-  $('notes').querySelectorAll('button').forEach(b => b.style.whiteSpace = 'pre-line');
-  if(!rows.length) $('notes').textContent = q ? '没有符合的维修单' : '还没有维修单，按上面的按钮开第一张';
+  $('notes').replaceChildren(...rows.map(n => {
+    const card = item('', () => open(n)); card.classList.add('note');
+    const info = document.createElement('span'), no = document.createElement('b'), sub = document.createElement('small'), tag = document.createElement('span');
+    no.textContent = n.note_no; sub.textContent = [n.customer_name, n.machine_models?.name].filter(Boolean).join(' · ');
+    tag.className = 'badge' + (n.status === 'done' ? ' done' : ''); tag.textContent = n.status === 'done' ? '已完成' : '进行中';
+    info.append(no, sub); card.append(info, tag); return card;
+  }));
+  if(!rows.length) $('notes').textContent = q ? '没有符合的维修单' : '还没有维修单，按 ＋ 开第一张';
 }
 
 async function open(n){
@@ -324,8 +332,8 @@ $('newBtn').onclick = () => open(null);
 $('back').onclick = () => show('home');
 $('find').oninput = renderNotes;
 // true = 只显示表格；false = 只显示记录清单
-function tView(form){ $('tForm').hidden = !form; $('tHistory').hidden = $('tPlus').hidden = $('tabs').hidden = form;
-  $('tTitle').hidden = $('tBack').hidden = !form; scrollTo(0,0); }
+function tView(form){ $('tForm').hidden = !form; $('tHistory').hidden = $('top').hidden = $('tabs').hidden = form;
+  $('tBar').hidden = !form; scrollTo(0,0); }
 let tears = [], tCur = null, tModel = null, tList = [], picked = new Set();
 async function openTears(){
   tears = ok(await db.from('teardowns').select('*, machine_models(name), teardown_parts(id,part_id,manual_name,qty)').eq('hidden',false).order('torn_at',{ascending:false}).limit(1000));
