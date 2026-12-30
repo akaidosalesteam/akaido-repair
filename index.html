@@ -425,11 +425,40 @@ $('tBack').onclick = () => { resetTear(); tView(false); };
 $('homeTab').onclick = load;
 // pages: 每页的文字项目 [{s,x,y}]，返回 spare part 列表
 function parseParts(pages){
-  let col = null; const out = [], sets = [];
+  let col = null, plain = null; const out = [], sets = [];
   for(const items of pages){
     let body = items;
     const h = re => items.find(i => re.test(i.s.trim()));
     const no = h(/^NO\.?$/i), code = h(/^CODE$/i), cn = h(/零部件|名称/), en = h(/^Description$/i), qty = h(/^QTY$/i), price = h(/PRICE/i);
+    if(no && code && cn && !qty){
+      const onHead = i => Math.abs(i.y - no.y) <= 5;
+      const pr = items.find(i => onHead(i) && /PRICE/i.test(i.s));
+      plain = { code:code.x - 14, en:en ? en.x - 10 : 1e9, price:pr ? pr.x - 8 : 1e9 };
+      body = items.filter(i => i.y < no.y - 5);
+      col = null;
+    }
+    // 没有数量栏的价格表：一行一个 part，按内容分辨号码、code、名称、价格
+    if(plain && !qty){
+      const lines = [];
+      body.slice().sort((a,b) => b.y - a.y).forEach(i => {
+        const l = lines[lines.length-1];
+        if(l && l.y - i.y <= 4) l.items.push(i); else lines.push({ y:i.y, items:[i] });
+      });
+      for(const l of lines){
+        let num = null, c = null, price = null; const names = [];
+        for(const i of l.items.sort((a,b) => a.x - b.x)){
+          const t = i.s.trim();
+          if(i.x >= plain.price){ if(/^[\d,]+(\.\d+)?$/.test(t)) price = Number(t.replace(/,/g,'')); }
+          else if(i.x < plain.code && /^\d+(-\d+)?$/.test(t)) num = t;
+          else if(i.x < plain.en && /^[A-Z]+-[A-Z0-9+\-.\/]*\d[A-Z0-9+\-.\/]*$/i.test(t)) c = t;
+          else names.push(t);
+        }
+        const set = !num && !names.length && c && /(\d+(\+\d+)+)$/.exec(c);
+        if(set) sets.push({ label:set[1], code:c, price });
+        else if(num && names.length) out.push({ diagram_no:parseInt(num), code:c, name:names.join(' '), set_label:null, price });
+      }
+      continue;
+    }
     if(no && code && cn && qty){
       col = [['no',-1e9],['code',code.x-14],['cn',cn.x-10],['en',(en||qty).x-10],['qty',qty.x-10],['price',price ? price.x-8 : 1e9]];
       body = items.filter(i => i.y < no.y - 5);
