@@ -103,6 +103,8 @@ button.note{background:#fff;display:flex;justify-content:space-between;align-ite
   <div class="card">
     <label>Spare part<input id="partQ" autocomplete="off" placeholder="搜索名称或 code"></label>
     <div class="list" id="partList"></div>
+    <button class="soft" id="oOther" type="button">搜其他型号</button>
+<div id="oBox" hidden><input id="oQ" placeholder="输入名称或 code，搜全部型号"><div class="list" id="oRes"></div></div>
     <div id="chosen" style="display:flex;flex-direction:column;gap:6px"></div>
     <details class="addbox"><summary>列表里找不到？在这里新增</summary><div class="row"><input id="newName" placeholder="part 名称"><input id="newCode" placeholder="code（可空）"></div>
     <button class="soft" id="addPart">新增这个 part</button></details>
@@ -137,6 +139,8 @@ button.note{background:#fff;display:flex;justify-content:space-between;align-ite
   <div class="card">
     <input id="tq" placeholder="搜索号码、名称或 code" aria-label="搜索 spare part">
     <div id="tParts" style="display:flex;flex-direction:column;gap:6px;max-height:320px;overflow:auto"></div>
+    <button class="soft" id="xOther" type="button">搜其他型号</button>
+<div id="xBox" hidden><input id="xQ" placeholder="输入名称或 code，搜全部型号"><div class="list" id="xRes"></div></div>
     <details class="addbox"><summary>列表里找不到？在这里新增</summary><div class="row"><input id="tName" placeholder="part 名称"><input id="tCode" placeholder="code（可空）"></div>
     <button class="soft" id="tAdd">新增这个 part</button></details>
   </div>
@@ -301,13 +305,51 @@ async function open(n){
   ['custList','modelList','partList'].forEach(f => $(f).replaceChildren());
   $('editTitle').textContent = n ? n.note_no : '新维修单';
   $('hide').hidden = !(n && me.role === 'manager');
-  if(n) chosen = ok(await db.from('service_note_parts').select('*, spare_parts(name,code)').eq('note_id', n.id))
-    .map(l => ({ id:l.id, part_id:l.part_id, manual_name:l.manual_name, qty:l.qty, label: l.spare_parts ? label(l.spare_parts) : l.manual_name }));
+  if(n) chosen = ok(await db.from('service_note_parts').select('*, spare_parts(name,code,model_id,machine_models(name))').eq('note_id', n.id))
+    .map(l => ({ id:l.id, part_id:l.part_id, manual_name:l.manual_name, qty:l.qty, added_at:l.added_at, code:l.spare_parts?.code, name:l.spare_parts?.name || l.manual_name,
+      label: l.spare_parts ? label(l.spare_parts) + (l.spare_parts.model_id !== modelId ? '（' + (l.spare_parts.machine_models?.name || '') + '）' : '') : l.manual_name }));
+  await loadPrices(chosen.map(c => c.part_id));
   $('quote_amount').value = n?.quote_amount ?? ''; qStatus = n ? n.quote_status : 'pending'; qDate = n?.quote_date || null; renderQuote();
   await loadParts(); renderChosen(); show('edit');
   await ePics.load(n && 'repair/' + n.id);
+  $('note_no').placeholder = '留空自动生成';
+  if(!n){
+    const c = (await db.from('repair_counter').select('*').maybeSingle()).data;
+    if(c && !cur){
+      let i = c.next_no, no;
+      do no = c.prefix + String(i++).padStart(c.width, '0'); while(notes.some(x => x.note_no === no));
+      $('note_no').placeholder = '预计单号 ' + no;
+    }
+  }
 }
 const label = p => (p.code ? p.code + '　' : '') + p.name;
+const day = v => v ? new Date(v).toLocaleDateString('en-GB') : '';
+const money = v => Number(v) % 1 ? Number(v).toFixed(2) : String(Number(v));
+const prices = new Map();
+async function loadPrices(ids){
+  ids = ids.filter(Boolean); if(!ids.length) return;
+  ok(await db.from('part_prices').select('part_id,price').in('part_id', ids)).forEach(p => prices.set(p.part_id, p.price));
+}
+const borrowed = p => ({ ...p, diagram_no:null, set_label:null, from:p.machine_models?.name });
+function otherSearch(k, model, pick){
+  let t;
+  $(k + 'Other').onclick = () => { if(!model()) return alert('请先选型号'); $(k + 'Box').hidden = !$(k + 'Box').hidden; };
+  $(k + 'Q').oninput = () => {
+    clearTimeout(t);
+    t = setTimeout(async () => {
+      const q = $(k + 'Q').value.replace(/[,()%*\\]/g,'').trim();
+      if(q.length < 2) return $(k + 'Res').replaceChildren();
+      const rows = ok(await db.from('spare_parts').select('id,code,name,model_id,machine_models(name)').eq('hidden',false).neq('model_id', model()).or(`name.ilike.%${q}%,code.ilike.%${q}%`).limit(30));
+      await loadPrices(rows.map(p => p.id));
+      if(!$(k + 'Q').value.includes(q)) return;
+      $(k + 'Res').replaceChildren(...rows.map(p => item(label(p) + '（' + (p.machine_models?.name || '') + '）' + (prices.get(p.id) != null ? 'RM' + money(prices.get(p.id)) : ''),
+        () => { pick(p); $(k + 'Q').value = ''; $(k + 'Res').replaceChildren(); $(k + 'Box').hidden = true; })));
+      if(!rows.length) $(k + 'Res').textContent = '其他型号也没有';
+    }, 300);
+  };
+}
+otherSearch('o', () => modelId, p => addLine(borrowed(p)));
+otherSearch('x', () => tModel, p => { if(!tList.some(x => x.id === p.id)) tList.push(borrowed(p)); picked.add(p.id); renderTear(); });
 async function loadParts(){
   parts = modelId ? ok(await db.from('spare_parts').select('id,code,name,diagram_no').eq('model_id',modelId).eq('hidden',false).order('diagram_no')) : [];
 }
@@ -324,7 +366,7 @@ async function editPart(p){
   const row = { name:name.trim(), code:code.trim() || null };
   ok(await db.from('spare_parts').update(row).eq('id', p.id));
   [...parts, ...tList].filter(x => x.id === p.id).forEach(x => Object.assign(x, row));
-  chosen.filter(c => c.part_id === p.id).forEach(c => c.label = label(row));
+  chosen.filter(c => c.part_id === p.id).forEach(c => Object.assign(c, row, { label:label(row) }));
   if(!$('edit').hidden){ renderParts(); renderChosen(); } else renderTear();
 }
 function withEdit(btn, p){
@@ -334,13 +376,14 @@ function withEdit(btn, p){
 }
 function addLine(p){
   const old = chosen.find(c => c.part_id === p.id);
-  if(old) old.qty++; else chosen.push({ part_id:p.id, manual_name:null, qty:1, label:label(p) });
+  if(old) old.qty++; else chosen.push({ part_id:p.id, manual_name:null, qty:1, code:p.code, name:p.name, added_at:new Date().toISOString(), label:label(p) + (p.from ? '（' + p.from + '）' : '') });
+  loadPrices([p.id]);
   $('partQ').value = ''; $('partList').replaceChildren(); renderChosen();
 }
 function renderChosen(){
   $('chosen').replaceChildren(...chosen.map((c,i) => {
     const row = document.createElement('div'); row.className = 'row';
-    const name = document.createElement('span'); name.textContent = c.label;
+    const name = document.createElement('span'); name.textContent = c.label + (c.added_at ? '（' + day(c.added_at) + ' 选）' : '');
     const qty = document.createElement('input'); qty.type = 'number'; qty.min = 1; qty.value = c.qty; qty.className = 'small'; qty.style.width = '70px'; qty.setAttribute('aria-label','数量');
     qty.onchange = () => c.qty = Math.max(1, parseInt(qty.value) || 1);
     const del = item('移除', () => { chosen.splice(i,1); renderChosen(); }); del.classList.add('small');
@@ -400,7 +443,7 @@ $('save').onclick = async () => {
     if(res.error?.code === '23505') return alert('这个单号已经用过了');
     cur = ok(res);
     const old = ok(await db.from('service_note_parts').select('id').eq('note_id', cur.id)).map(l => l.id);
-    if(chosen.length) ok(await db.from('service_note_parts').insert(chosen.map(c => ({ note_id:cur.id, part_id:c.part_id, manual_name:c.manual_name, qty:c.qty }))));
+    if(chosen.length) ok(await db.from('service_note_parts').insert(chosen.map(c => ({ note_id:cur.id, part_id:c.part_id, manual_name:c.manual_name, qty:c.qty, added_at:c.added_at ?? null }))));
     if(old.length) ok(await db.from('service_note_parts').delete().in('id', old));
     $('note_no').value = cur.note_no;
     await ePics.upload('repair/' + cur.id);
@@ -415,7 +458,11 @@ const dmy = v => v ? v.split('-').reverse().join('/') : '';
 const head = () => ['service note: ' + $('note_no').value, $('customer_name').value, $('model').value, dmy($('date_in').value),
   $('warranty').value === 'warranty' ? 'warranty ' + $('warranty_inv_no').value : 'no warranty'];
 const claim = () => $('claim_battery').value ? 'claim battery ' + $('claim_battery').value + ' x' + ($('claim_qty').value || 1) : '';
-$('copy').onclick = () => copyText([...head(), ...chosen.map(c => c.label + ' x' + c.qty), claim(), $('service_charge').value ? '工钱' + $('service_charge').value : '']);
+$('copy').onclick = () => {
+  const h = head(); h[3] = $('date_in').value.replace(/^(\d+)-(\d+)-(\d+)$/, '$2/$3/$1');
+  const lines = chosen.map(c => { const p = prices.get(c.part_id); return (c.code ? c.code + ':' : '') + (c.name || c.label) + (p != null ? '  大价 ' + money(p) : '') + (c.qty > 1 ? ' x' + c.qty : ''); });
+  copyText([...h, ...lines, claim(), $('service_charge').value ? 'Service ' + money($('service_charge').value) : '']);
+};
 $('copyW').onclick = () => copyText([...head(), claim(), $('note').value]);
 $('hide').onclick = async () => {
   if(!confirm('隐藏这张单？')) return;
@@ -436,7 +483,7 @@ function tView(form){ $('tForm').hidden = !form; $('tHistory').hidden = $('top')
   $('tBar').hidden = !form; scrollTo(0,0); }
 let tears = [], tCur = null, tModel = null, tList = [], picked = new Set();
 async function openTears(){
-  tears = ok(await db.from('teardowns').select('*, machine_models(name), teardown_parts(id,part_id,manual_name,qty)').eq('hidden',false).order('torn_at',{ascending:false}).limit(1000));
+  tears = ok(await db.from('teardowns').select('*, machine_models(name), teardown_parts(id,part_id,manual_name,qty,added_at)').eq('hidden',false).order('torn_at',{ascending:false}).limit(1000));
   $('history').replaceChildren(...tears.slice(0,50).map(t => item(t.sn + '　' + (t.machine_models?.name || '') + '　' + new Date(t.torn_at).toLocaleDateString('en-GB'), () => editTear(t))));
   show('tear'); tView(false);
 }
@@ -461,7 +508,7 @@ function renderTear(){
   const gone = removedMap(), q = $('tq').value.trim().toLowerCase();
   gone.forEach((d,id) => picked.delete(id));
   const rows = tList.filter(p => !q || String(p.diagram_no) === q || label(p).toLowerCase().includes(q)).map(p => {
-    const b = item((picked.has(p.id) ? '● ' : '○ ') + (p.diagram_no ? '#' + p.diagram_no + '　' : '') + label(p) + (gone.has(p.id) ? '（' + gone.get(p.id) + ' 已拆）' : ''), () => toggle(p));
+    const b = item((picked.has(p.id) ? '● ' : '○ ') + (p.diagram_no ? '#' + p.diagram_no + '　' : '') + label(p) + (p.from ? '（' + p.from + '）' : '') + (picked.has(p.id) && tCur?.teardown_parts?.find(l => l.part_id === p.id)?.added_at ? '　' + day(tCur.teardown_parts.find(l => l.part_id === p.id).added_at) + ' 选' : '') + (gone.has(p.id) ? '（' + gone.get(p.id) + ' 已拆）' : ''), () => toggle(p));
     if(picked.has(p.id)) b.classList.add('on');
     b.disabled = gone.has(p.id); return withEdit(b, p);
   });
@@ -480,6 +527,8 @@ async function editTear(t){
   tCur = t; $('sn').value = t.sn; $('tq').value = '';
   await setModel({ id:t.model_id, name:t.machine_models.name });
   picked = new Set(t.teardown_parts.map(l => l.part_id).filter(Boolean));
+  const extra = [...picked].filter(id => !tList.some(p => p.id === id));
+  if(extra.length) tList.push(...ok(await db.from('spare_parts').select('id,code,name,machine_models(name)').in('id', extra)).map(borrowed));
   renderTear(); tView(true);
   await tPics.load('tear/' + t.id);
 }
@@ -513,8 +562,8 @@ $('tSave').onclick = async () => {
     const row = { sn, model_id:tModel };
     const q = tCur ? db.from('teardowns').update(row).eq('id', tCur.id) : db.from('teardowns').insert(row);
     tCur = ok(await q.select().single());
-    const old = ok(await db.from('teardown_parts').select('id,part_id,qty').eq('teardown_id', tCur.id));
-    ok(await db.from('teardown_parts').insert([...picked].map(id => ({ teardown_id:tCur.id, part_id:id, qty:old.find(o => o.part_id === id)?.qty || 1 }))));
+    const old = ok(await db.from('teardown_parts').select('id,part_id,qty,added_at').eq('teardown_id', tCur.id));
+    ok(await db.from('teardown_parts').insert([...picked].map(id => ({ teardown_id:tCur.id, part_id:id, qty:old.find(o => o.part_id === id)?.qty || 1, added_at:old.some(o => o.part_id === id) ? old.find(o => o.part_id === id).added_at : new Date().toISOString() }))));
     if(old.length) ok(await db.from('teardown_parts').delete().in('id', old.map(o => o.id)));
     await tPics.upload('tear/' + tCur.id);
     alert('已保存'); resetTear(); await openTears();
