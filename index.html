@@ -45,6 +45,9 @@ label:has(>#sn),label:has(>#tModel){font-size:16px;font-weight:700}
 button.note{background:#fff;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 14px}
 .note b{font-size:17px}.note small{display:block;color:#4A5B55;font-size:14px}
 .badge{flex:none;font-size:12px;font-weight:700;padding:3px 10px;border-radius:99px;background:#FCEBCB;color:#7A4B00}.badge.done{background:#DDEFCF;color:#2F4220}
+.pics{display:flex;flex-wrap:wrap;gap:8px}.pics div{position:relative}.pics img{width:92px;height:92px;object-fit:cover;border-radius:10px;display:block}
+.pics button{position:absolute;top:2px;right:2px;width:26px;height:26px;min-height:0;padding:0;border-radius:50%}
+.badge.wait{background:#DCE8F7;color:#1D446E}.badge.no{background:#FBE3E1;color:#8A2620}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -69,6 +72,7 @@ button.note{background:#fff;display:flex;justify-content:space-between;align-ite
 </section>
 
 <section id="home" hidden style="display:flex;flex-direction:column;gap:12px">
+  <details class="card" id="counter" hidden><summary>单号设定</summary><label>下一个单号<input id="nextNo" placeholder="A05417"></label><button id="nextSave">保存设定</button></details>
   <div class="row"><input id="find" placeholder="搜索单号、客户、型号"><button class="small round" id="newBtn" aria-label="开新维修单">＋</button></div>
   <div id="notes" style="display:flex;flex-direction:column;gap:8px"></div>
 </section>
@@ -76,7 +80,7 @@ button.note{background:#fff;display:flex;justify-content:space-between;align-ite
 <section id="edit" hidden style="display:flex;flex-direction:column;gap:12px">
   <div class="row"><h1 id="editTitle">新维修单</h1><button class="soft small" id="back">返回</button></div>
   <div class="card">
-    <label>单号 No<input id="note_no" placeholder="A02551"></label>
+    <label>单号 No<input id="note_no" placeholder="留空自动生成"></label>
     <label>客户（搜索，或直接输入名字）<input id="customer_name" autocomplete="off"></label>
     <div class="list" id="custList"></div>
     <label>型号<input id="model" autocomplete="off" placeholder="输入型号搜索"></label>
@@ -110,6 +114,12 @@ button.note{background:#fff;display:flex;justify-content:space-between;align-ite
     <label>Tracking number<input id="tracking_no"></label>
     <label>Parcel weight<input id="parcel_weight"></label>
   </div>
+  <div class="card"><b>报价：<span id="qState"></span></b>
+    <label>报价金额 (RM)<input id="quote_amount" type="number" min="0" step="0.01"></label>
+    <div class="row"><button class="soft" id="qSum">自动计算</button><button class="soft" id="qCopy">复制报价</button></div>
+    <div class="row"><button id="qYes">顾客同意</button><button class="soft" id="qNo">顾客不修</button></div>
+  </div>
+  <div class="card"><label>照片（拍照或从相册选，按保存才上传）<input id="eFile" type="file" accept="image/*" multiple></label><div id="ePics" class="pics"></div></div>
   <button id="save">保存维修单</button>
   <button class="soft" id="copy">复制给楼上</button>
   <button class="soft" id="copyW">复制 warranty to atas</button>
@@ -130,6 +140,7 @@ button.note{background:#fff;display:flex;justify-content:space-between;align-ite
     <details class="addbox"><summary>列表里找不到？在这里新增</summary><div class="row"><input id="tName" placeholder="part 名称"><input id="tCode" placeholder="code（可空）"></div>
     <button class="soft" id="tAdd">新增这个 part</button></details>
   </div>
+  <div class="card"><label>照片（拍照或从相册选，按保存才上传）<input id="tFile" type="file" accept="image/*" multiple></label><div id="tPics" class="pics"></div></div>
   <button id="tSave">保存拆机记录</button>
   <button class="soft" id="tNew">开下一台</button>
   </div>
@@ -189,7 +200,84 @@ async function load(){
   models = ok(await db.from('machine_models').select('id,name').eq('hidden',false).order('name'));
   notes = ok(await db.from('service_notes').select('*, machine_models(name)').eq('hidden',false).order('created_at',{ascending:false}).limit(500));
   renderNotes(); show('home');
+  $('counter').hidden = me.role !== 'manager';
+  if(me.role === 'manager'){
+    const c = (await db.from('repair_counter').select('*').maybeSingle()).data;
+    if(c) $('nextNo').value = c.prefix + String(c.next_no).padStart(c.width, '0');
+  }
 }
+const QUOTE = { pending:['待报价','wait'], quoted:['等顾客决定','wait'], accepted:['维修中',''], rejected:['不维修','no'] };
+let qStatus = null, qDate = null;
+function renderQuote(){
+  $('qState').textContent = (QUOTE[qStatus]?.[0] || '旧单，无需报价') + (qDate ? '（' + dmy(qDate) + '）' : '');
+  const locked = !!qStatus && qStatus !== 'accepted';
+  if(locked) $('status').value = 'in_progress';
+  $('status').disabled = locked;
+}
+function decide(v){
+  if(!$('quote_amount').value) return alert('请先填报价金额');
+  if(!confirm(v === 'accepted' ? '顾客同意维修？' : '顾客决定不修？')) return;
+  qStatus = v; qDate = new Date().toLocaleDateString('en-CA'); renderQuote(); $('save').click();
+}
+// 照片：每张单一个文件夹，保存时才上传
+const bucket = () => db.storage.from('repair-photos');
+function photoBox(k){
+  const input = $(k + 'File'), box = $(k + 'Pics'); let pending = [], turn = 0;
+  const thumb = (src, remove) => {
+    const d = document.createElement('div'), a = document.createElement('a'), img = document.createElement('img'), x = document.createElement('button');
+    img.src = src; img.alt = '照片'; a.href = src; a.target = '_blank'; a.append(img);
+    x.textContent = '×'; x.type = 'button'; x.setAttribute('aria-label','删除照片'); x.onclick = () => remove(d);
+    d.append(a, x); box.append(d);
+  };
+  input.onchange = () => {
+    for(const f of input.files){ pending.push(f); thumb(URL.createObjectURL(f), d => { pending = pending.filter(p => p !== f); d.remove(); }); }
+    input.value = '';
+  };
+  return {
+    async load(folder){
+      const me = ++turn; pending = []; box.replaceChildren(); if(!folder) return;
+      const files = ok(await bucket().list(folder));
+      if(!files.length) return;
+      const urls = ok(await bucket().createSignedUrls(files.map(f => folder + '/' + f.name), 3600));
+      if(me !== turn) return;
+      urls.forEach((u,i) => thumb(u.signedUrl, async d => {
+        if(!confirm('删除这张照片？')) return;
+        ok(await bucket().remove([folder + '/' + files[i].name])); d.remove();
+      }));
+    },
+    async upload(folder){
+      for(const f of [...pending]){
+        const bmp = await createImageBitmap(f), r = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+        const c = document.createElement('canvas'); c.width = bmp.width * r; c.height = bmp.height * r;
+        c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+        const blob = await new Promise(res => c.toBlob(res, 'image/jpeg', .8));
+        ok(await bucket().upload(folder + '/' + Date.now() + Math.random().toString(36).slice(2,6) + '.jpg', blob, { contentType:'image/jpeg' }));
+        pending = pending.filter(p => p !== f);
+      }
+    }
+  };
+}
+const ePics = photoBox('e'), tPics = photoBox('t');
+$('qYes').onclick = () => decide('accepted'); $('qNo').onclick = () => decide('rejected');
+$('qSum').onclick = async () => {
+  const ids = chosen.map(c => c.part_id).filter(Boolean);
+  const prices = ids.length ? ok(await db.from('part_prices').select('*').in('part_id', ids)) : [];
+  let total = Number($('service_charge').value) || 0; const missing = [];
+  chosen.forEach(c => { const p = prices.find(x => x.part_id === c.part_id)?.price; if(p == null) missing.push(c.label); else total += p * c.qty; });
+  $('quote_amount').value = total.toFixed(2);
+  if(missing.length) alert('这些零件没有价格，没有算进去：\n' + missing.join('\n'));
+};
+$('qCopy').onclick = () => {
+  if(!$('quote_amount').value) return alert('请先填报价金额');
+  copyText(['AKAIDO 维修报价' + ($('note_no').value ? ' ' + $('note_no').value : ''), '客户：' + $('customer_name').value, '型号：' + $('model').value,
+    $('description').value, '报价：RM' + Number($('quote_amount').value).toFixed(2), '请回复是否维修，谢谢。']);
+};
+$('nextSave').onclick = async () => {
+  const m = /^(\D*)(\d+)$/.exec($('nextNo').value.trim().toUpperCase());
+  if(!m) return alert('格式例如 A05417');
+  ok(await db.from('repair_counter').upsert({ id:1, prefix:m[1], next_no:Number(m[2]), width:m[2].length }));
+  alert('已设定');
+};
 function renderNotes(){
   const q = $('find').value.toLowerCase();
   const rows = notes.filter(n => [n.note_no, n.customer_name, n.machine_models?.name].join(' ').toLowerCase().includes(q));
@@ -197,7 +285,7 @@ function renderNotes(){
     const card = item('', () => open(n)); card.classList.add('note');
     const info = document.createElement('span'), no = document.createElement('b'), sub = document.createElement('small'), tag = document.createElement('span');
     no.textContent = n.note_no; sub.textContent = [n.customer_name, n.machine_models?.name].filter(Boolean).join(' · ');
-    tag.className = 'badge' + (n.status === 'done' ? ' done' : ''); tag.textContent = n.status === 'done' ? '已完成' : '进行中';
+    const [text, cls] = n.status === 'done' ? ['已完成','done'] : QUOTE[n.quote_status] || ['进行中','']; tag.className = 'badge ' + cls; tag.textContent = text;
     info.append(no, sub); card.append(info, tag); return card;
   }));
   if(!rows.length) $('notes').textContent = q ? '没有符合的维修单' : '还没有维修单，按 ＋ 开第一张';
@@ -215,7 +303,9 @@ async function open(n){
   $('hide').hidden = !(n && me.role === 'manager');
   if(n) chosen = ok(await db.from('service_note_parts').select('*, spare_parts(name,code)').eq('note_id', n.id))
     .map(l => ({ id:l.id, part_id:l.part_id, manual_name:l.manual_name, qty:l.qty, label: l.spare_parts ? label(l.spare_parts) : l.manual_name }));
+  $('quote_amount').value = n?.quote_amount ?? ''; qStatus = n ? n.quote_status : 'pending'; qDate = n?.quote_date || null; renderQuote();
   await loadParts(); renderChosen(); show('edit');
+  await ePics.load(n && 'repair/' + n.id);
 }
 const label = p => (p.code ? p.code + '　' : '') + p.name;
 async function loadParts(){
@@ -295,7 +385,11 @@ $('addPart').onclick = async () => {
 
 $('save').onclick = async () => {
   const row = Object.fromEntries(FIELDS.map(f => [f, $(f).value.trim() || null]));
-  if(!row.note_no || !row.customer_name) return alert('单号和客户一定要填');
+  if(!row.customer_name) return alert('客户一定要填');
+  if(cur && !row.note_no) return alert('单号不能清空');
+  const amount = $('quote_amount').value;
+  if(qStatus === 'pending' && amount) qStatus = 'quoted';
+  Object.assign(row, { quote_amount:amount ? Number(amount) : null, quote_status:qStatus, quote_date:qDate });
   if(!row.date_in) return alert('请选 Date in');
   if($('model').value.trim() && !modelId) return alert('请从列表点选型号，或按“新增型号”');
   Object.assign(row, { customer_id:custId, model_id:modelId, no_repair:$('no_repair').checked });
@@ -308,7 +402,9 @@ $('save').onclick = async () => {
     const old = ok(await db.from('service_note_parts').select('id').eq('note_id', cur.id)).map(l => l.id);
     if(chosen.length) ok(await db.from('service_note_parts').insert(chosen.map(c => ({ note_id:cur.id, part_id:c.part_id, manual_name:c.manual_name, qty:c.qty }))));
     if(old.length) ok(await db.from('service_note_parts').delete().in('id', old));
-    await load(); alert('已保存');
+    $('note_no').value = cur.note_no;
+    await ePics.upload('repair/' + cur.id);
+    await load(); alert('已保存 ' + cur.note_no);
   } finally { $('save').disabled = false; }
 };
 async function copyText(lines){
@@ -385,8 +481,9 @@ async function editTear(t){
   await setModel({ id:t.model_id, name:t.machine_models.name });
   picked = new Set(t.teardown_parts.map(l => l.part_id).filter(Boolean));
   renderTear(); tView(true);
+  await tPics.load('tear/' + t.id);
 }
-function resetTear(){ tCur = null; $('sn').value = $('tModel').value = $('tq').value = ''; setModel(null); }
+function resetTear(){ tPics.load(null); tCur = null; $('sn').value = $('tModel').value = $('tq').value = ''; setModel(null); }
 async function addModel(name){
   let res = await db.from('machine_models').insert({ name }).select('id,name').single();
   if(res.error?.code === '23505') res = await db.from('machine_models').select('id,name').eq('name_key', key(name)).single();
@@ -419,6 +516,7 @@ $('tSave').onclick = async () => {
     const old = ok(await db.from('teardown_parts').select('id,part_id,qty').eq('teardown_id', tCur.id));
     ok(await db.from('teardown_parts').insert([...picked].map(id => ({ teardown_id:tCur.id, part_id:id, qty:old.find(o => o.part_id === id)?.qty || 1 }))));
     if(old.length) ok(await db.from('teardown_parts').delete().in('id', old.map(o => o.id)));
+    await tPics.upload('tear/' + tCur.id);
     alert('已保存'); resetTear(); await openTears();
   } finally { $('tSave').disabled = false; }
 };
