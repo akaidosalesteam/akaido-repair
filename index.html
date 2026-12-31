@@ -72,6 +72,7 @@ button.note{background:#fff;display:flex;justify-content:space-between;align-ite
 </section>
 
 <section id="home" hidden style="display:flex;flex-direction:column;gap:12px">
+  <details class="card"><summary>导出 report</summary><div class="row"><button class="soft" type="button" id="rThis">今年</button><button class="soft" type="button" id="rLast">去年</button></div><div class="row"><label>从<input type="date" id="rFrom"></label><label>到<input type="date" id="rTo"></label></div><button id="rExport" type="button">导出 Excel</button></details>
   <details class="card" id="counter" hidden><summary>单号设定</summary><label>下一个单号<input id="nextNo" placeholder="A05417"></label><button id="nextSave">保存设定</button></details>
   <div class="row"><input id="find" placeholder="搜索单号、客户、型号"><button class="small round" id="newBtn" aria-label="开新维修单">＋</button></div>
   <div id="notes" style="display:flex;flex-direction:column;gap:8px"></div>
@@ -145,10 +146,12 @@ button.note{background:#fff;display:flex;justify-content:space-between;align-ite
     <button class="soft" id="tAdd">新增这个 part</button></details>
   </div>
   <div class="card"><label>照片（拍照或从相册选，按保存才上传）<input id="tFile" type="file" accept="image/*" multiple></label><div id="tPics" class="pics"></div></div>
+  <div class="card" id="scrapCard"><b id="scrapState"></b><div id="scrapLeft" style="white-space:pre-line"></div><div class="row"><button type="button" class="soft" id="scrapStart">这台要报废</button><button type="button" id="scrapDone">完成报废</button><button type="button" class="soft" id="scrapCancel">取消报废</button></div></div>
   <button id="tSave">保存拆机记录</button>
   <button class="soft" id="tNew">开下一台</button>
   </div>
-  <div class="card" id="tHistory"><div class="row"><b>最近的拆机记录（点开可更正）</b><button class="small round" id="tPlus" aria-label="新增拆机记录">＋</button></div><div id="history" class="list"></div></div>
+  <details class="card" id="tReport"><summary>导出 report</summary><div class="row"><button class="soft" type="button" id="sThis">今年</button><button class="soft" type="button" id="sLast">去年</button></div><div class="row"><label>从<input type="date" id="sFrom"></label><label>到<input type="date" id="sTo"></label></div><button id="sExport" type="button">导出 Excel</button></details>
+  <div class="card" id="tHistory"><div class="row"><b>最近的拆机记录（点开可更正）</b><button class="small round" id="tPlus" aria-label="新增拆机记录">＋</button></div><input id="tFind" placeholder="搜索 SN 或型号" aria-label="搜索拆机记录"><div id="history" class="list"></div></div>
 </section>
 <section id="mlist" hidden style="display:flex;flex-direction:column;gap:12px">
   <label class="card">批量导入（选导入文件 .json）<input type="file" id="mImport" accept=".json,application/json"></label>
@@ -238,6 +241,7 @@ function photoBox(k){
     input.value = '';
   };
   return {
+    count: () => pending.length,
     async load(folder){
       const me = ++turn; pending = []; box.replaceChildren(); if(!folder) return;
       const files = ok(await bucket().list(folder));
@@ -267,7 +271,7 @@ $('qSum').onclick = async () => {
   const ids = chosen.map(c => c.part_id).filter(Boolean);
   const prices = ids.length ? ok(await db.from('part_prices').select('*').in('part_id', ids)) : [];
   let total = Number($('service_charge').value) || 0; const missing = [];
-  chosen.forEach(c => { const p = prices.find(x => x.part_id === c.part_id)?.price; if(p == null) missing.push(c.label); else total += p * c.qty; });
+  chosen.forEach(c => { const p = c.unit_price ?? prices.find(x => x.part_id === c.part_id)?.price; if(p == null) missing.push(c.label); else total += p * c.qty; });
   $('quote_amount').value = total.toFixed(2);
   if(missing.length) alert('这些零件没有价格，没有算进去：\n' + missing.join('\n'));
 };
@@ -306,11 +310,11 @@ async function open(n){
   $('editTitle').textContent = n ? n.note_no : '新维修单';
   $('hide').hidden = !(n && me.role === 'manager');
   if(n) chosen = ok(await db.from('service_note_parts').select('*, spare_parts(name,code,model_id,machine_models(name))').eq('note_id', n.id))
-    .map(l => ({ id:l.id, part_id:l.part_id, manual_name:l.manual_name, qty:l.qty, added_at:l.added_at, code:l.spare_parts?.code, name:l.spare_parts?.name || l.manual_name,
+    .map(l => ({ id:l.id, part_id:l.part_id, manual_name:l.manual_name, qty:l.qty, added_at:l.added_at, unit_price:l.unit_price, code:l.spare_parts?.code, name:l.spare_parts?.name || l.manual_name,
       label: l.spare_parts ? label(l.spare_parts) + (l.spare_parts.model_id !== modelId ? '（' + (l.spare_parts.machine_models?.name || '') + '）' : '') : l.manual_name }));
   await loadPrices(chosen.map(c => c.part_id));
   $('quote_amount').value = n?.quote_amount ?? ''; qStatus = n ? n.quote_status : 'pending'; qDate = n?.quote_date || null; renderQuote();
-  await loadParts(); renderChosen(); show('edit');
+  await loadParts(); renderChosen(); show('edit'); mark();
   await ePics.load(n && 'repair/' + n.id);
   $('note_no').placeholder = '留空自动生成';
   if(!n){
@@ -443,7 +447,7 @@ $('save').onclick = async () => {
     if(res.error?.code === '23505') return alert('这个单号已经用过了');
     cur = ok(res);
     const old = ok(await db.from('service_note_parts').select('id').eq('note_id', cur.id)).map(l => l.id);
-    if(chosen.length) ok(await db.from('service_note_parts').insert(chosen.map(c => ({ note_id:cur.id, part_id:c.part_id, manual_name:c.manual_name, qty:c.qty, added_at:c.added_at ?? null }))));
+    if(chosen.length) ok(await db.from('service_note_parts').insert(chosen.map(c => ({ note_id:cur.id, part_id:c.part_id, manual_name:c.manual_name, qty:c.qty, added_at:c.added_at ?? null, unit_price:c.unit_price ?? prices.get(c.part_id) ?? null }))));
     if(old.length) ok(await db.from('service_note_parts').delete().in('id', old));
     $('note_no').value = cur.note_no;
     await ePics.upload('repair/' + cur.id);
@@ -460,7 +464,7 @@ const head = () => ['service note: ' + $('note_no').value, $('customer_name').va
 const claim = () => $('claim_battery').value ? 'claim battery ' + $('claim_battery').value + ' x' + ($('claim_qty').value || 1) : '';
 $('copy').onclick = () => {
   const h = head(); h[3] = $('date_in').value.replace(/^(\d+)-(\d+)-(\d+)$/, '$2/$3/$1');
-  const lines = chosen.map(c => { const p = prices.get(c.part_id); return (c.code ? c.code + ':' : '') + (c.name || c.label) + (p != null ? '  大价 ' + money(p) : '') + (c.qty > 1 ? ' x' + c.qty : ''); });
+  const lines = chosen.map(c => { const p = c.unit_price ?? prices.get(c.part_id); return (c.code ? c.code + ':' : '') + (c.name || c.label) + (p != null ? '  大价 ' + money(p) : '') + (c.qty > 1 ? ' x' + c.qty : ''); });
   copyText([...h, ...lines, claim(), $('service_charge').value ? 'Service ' + money($('service_charge').value) : '']);
 };
 $('copyW').onclick = () => copyText([...head(), claim(), $('note').value]);
@@ -479,12 +483,17 @@ $('newBtn').onclick = () => open(null);
 $('back').onclick = () => show('home');
 $('find').oninput = renderNotes;
 // true = 只显示表格；false = 只显示记录清单
-function tView(form){ $('tForm').hidden = !form; $('tHistory').hidden = $('top').hidden = $('tabs').hidden = form;
+function tView(form){ $('tForm').hidden = !form; $('tReport').hidden = $('tHistory').hidden = $('top').hidden = $('tabs').hidden = form;
   $('tBar').hidden = !form; scrollTo(0,0); }
 let tears = [], tCur = null, tModel = null, tList = [], picked = new Set();
+function renderHistory(){
+  const q = $('tFind').value.trim().toLowerCase();
+  $('history').replaceChildren(...(q ? tears.filter(t => (t.sn + ' ' + (t.machine_models?.name || '')).toLowerCase().includes(q)) : tears.slice(0,50)).map(t => item(t.sn + '　' + (t.machine_models?.name || '') + '　' + new Date(t.torn_at).toLocaleDateString('en-GB') + (SCRAP[t.scrap_status] ? '　【' + SCRAP[t.scrap_status] + '】' : ''), () => editTear(t))));
+}
+$('tFind').oninput = renderHistory;
 async function openTears(){
-  tears = ok(await db.from('teardowns').select('*, machine_models(name), teardown_parts(id,part_id,manual_name,qty,added_at)').eq('hidden',false).order('torn_at',{ascending:false}).limit(1000));
-  $('history').replaceChildren(...tears.slice(0,50).map(t => item(t.sn + '　' + (t.machine_models?.name || '') + '　' + new Date(t.torn_at).toLocaleDateString('en-GB'), () => editTear(t))));
+  tears = await all(() => db.from('teardowns').select('*, machine_models(name), teardown_parts(id,part_id,manual_name,qty,added_at)').eq('hidden',false).order('torn_at',{ascending:false}).order('id'));
+  renderHistory();
   show('tear'); tView(false);
 }
 async function setModel(m){
@@ -498,6 +507,62 @@ async function setModel(m){
   }
   renderTear();
 }
+const SCRAP = { scrap:'待报废', scrapped:'已报废' };
+let tScrap = null;
+function renderScrap(gone){
+  const saved = tCur?.scrap_status, left = tList.filter(p => !p.from && !picked.has(p.id) && !gone.has(p.id));
+  $('scrapCard').hidden = !tModel;
+  $('scrapState').textContent = saved === 'scrapped' ? '已报废　' + day(tCur.scrapped_at) + '　' + (tCur.scrapped_by || '') : tScrap === 'scrap' ? '待报废：还没拆的零件 ' + left.length + ' 个' : '机器报废';
+  $('scrapLeft').textContent = tScrap === 'scrap' ? left.map(p => '□ ' + (p.diagram_no ? '#' + p.diagram_no + ' ' : '') + label(p)).join('\n') : '';
+  $('scrapStart').hidden = !!tScrap; $('scrapDone').hidden = tScrap !== 'scrap';
+  $('scrapCancel').hidden = !tScrap || (saved === 'scrapped' && me.role !== 'manager');
+  $('tSave').disabled = saved === 'scrapped';
+}
+function setScrap(v, question){
+  if(!confirm(question)) return;
+  const before = tScrap; tScrap = v; $('tSave').disabled = false;
+  if(!$('sn').value.trim()){ tScrap = before; return alert('请先填 SN'); }
+  $('tSave').click();
+}
+$('scrapStart').onclick = () => setScrap('scrap', '这台机器要报废？');
+$('scrapDone').onclick = () => setScrap('scrapped', '确认这台机器已经完成报废？没选的零件当作不要。');
+$('scrapCancel').onclick = () => setScrap(null, '取消报废？');
+// report
+const NAMES = { note_no:'单号', customer_name:'客户', serial_no:'SN', date_in:'进厂日期', date_out:'出厂日期', warranty:'保修', warranty_inv_no:'保修发票', description:'问题描述', service_charge:'工钱', status:'状态', claim_battery:'Claim 电池', claim_qty:'Claim 数量', agent:'代理', note:'备注', tracking_no:'运单号', parcel_weight:'包裹重量', quote_amount:'报价', quote_status:'报价状态', quote_date:'顾客决定日期', no_repair:'不维修' };
+function addReport(k, run){
+  const year = y => { $(k + 'From').value = y + '-01-01'; $(k + 'To').value = y + '-12-31'; };
+  const now = new Date().getFullYear(); year(now);
+  $(k + 'This').onclick = () => year(now); $(k + 'Last').onclick = () => year(now - 1);
+  $(k + 'Export').onclick = async () => {
+    const from = $(k + 'From').value, to = $(k + 'To').value;
+    if(!from || !to || from > to) return alert('请选正确的日期');
+    if(!window.XLSX) await new Promise((ok, no) => { const x = document.createElement('script'); x.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'; x.onload = ok; x.onerror = () => { alert('读不到导出工具，请检查网络'); no(); }; document.head.append(x); });
+    const [title, main, parts] = await run(from, to);
+    if(!main.length) return alert('这段日期没有记录');
+    const book = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(main), title);
+    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(parts), '零件');
+    XLSX.writeFile(book, title + '_' + from + '_' + to + '.xlsx');
+  };
+}
+addReport('r', async (from, to) => {
+  const notes = await all(() => db.from('service_notes').select('*, machine_models(name), service_note_parts(qty,manual_name,added_at,unit_price,part_id,spare_parts(code,name))').gte('date_in', from).lte('date_in', to).order('date_in').order('id'));
+  await loadPrices([...new Set(notes.flatMap(n => n.service_note_parts.map(l => l.part_id)))]);
+  const parts = [], main = notes.map(({ id, model_id, machine_models, service_note_parts, ...n }) => {
+    service_note_parts.forEach(l => parts.push({ 单号:n.note_no, Code:l.spare_parts?.code || '', 零件:l.spare_parts?.name || l.manual_name, 数量:l.qty, 单价:l.unit_price ?? prices.get(l.part_id) ?? '', 选择日期:day(l.added_at) }));
+    return { 型号:machine_models?.name || '', ...Object.fromEntries(Object.entries(n).map(([k,v]) => [NAMES[k] || k, v])) };
+  });
+  return ['维修单', main, parts];
+});
+addReport('s', async (from, to) => {
+  const end = new Date(to + 'T00:00'); end.setDate(end.getDate() + 1);
+  const rows = await all(() => db.from('teardowns').select('*, machine_models(name), teardown_parts(qty,manual_name,added_at,spare_parts(code,name))').eq('hidden',false).gte('torn_at', new Date(from + 'T00:00').toISOString()).lt('torn_at', end.toISOString()).order('torn_at').order('id'));
+  const parts = [], main = rows.map(t => {
+    t.teardown_parts.forEach(l => parts.push({ SN:t.sn, 型号:t.machine_models?.name || '', Code:l.spare_parts?.code || '', 零件:l.spare_parts?.name || l.manual_name, 数量:l.qty, 选择日期:day(l.added_at) }));
+    return { SN:t.sn, 型号:t.machine_models?.name || '', 拆机日期:day(t.torn_at), 零件数:t.teardown_parts.length, 报废状态:SCRAP[t.scrap_status] || '', 报废日期:day(t.scrapped_at), 报废确认人:t.scrapped_by || '' };
+  });
+  return ['拆机单', main, parts];
+});
 function removedMap(){
   const sn = $('sn').value.trim().toUpperCase(), map = new Map();
   tears.filter(t => t.id !== tCur?.id && t.model_id === tModel && t.sn.toUpperCase() === sn)
@@ -515,6 +580,7 @@ function renderTear(){
   $('tParts').replaceChildren(...rows);
   if(!tModel) $('tParts').textContent = '请先选型号';
   $('tSave').textContent = '保存拆机记录（已选 ' + picked.size + ' 个）';
+  renderScrap(gone);
 }
 function toggle(p){
   const on = !picked.has(p.id), gone = removedMap();
@@ -529,10 +595,11 @@ async function editTear(t){
   picked = new Set(t.teardown_parts.map(l => l.part_id).filter(Boolean));
   const extra = [...picked].filter(id => !tList.some(p => p.id === id));
   if(extra.length) tList.push(...ok(await db.from('spare_parts').select('id,code,name,machine_models(name)').in('id', extra)).map(borrowed));
-  renderTear(); tView(true);
+  tScrap = t.scrap_status || null;
+  renderTear(); tView(true); mark();
   await tPics.load('tear/' + t.id);
 }
-function resetTear(){ tPics.load(null); tCur = null; $('sn').value = $('tModel').value = $('tq').value = ''; setModel(null); }
+function resetTear(){ tPics.load(null); tScrap = null; tCur = null; $('sn').value = $('tModel').value = $('tq').value = ''; setModel(null);  mark(); }
 async function addModel(name){
   let res = await db.from('machine_models').insert({ name }).select('id,name').single();
   if(res.error?.code === '23505') res = await db.from('machine_models').select('id,name').eq('name_key', key(name)).single();
@@ -556,22 +623,24 @@ $('tAdd').onclick = async () => {
 $('tSave').onclick = async () => {
   const sn = $('sn').value.trim();
   if(!sn || !tModel) return alert('SN 和型号一定要填');
-  if(!picked.size) return alert('请至少选一个拆出的 part');
+  if(!picked.size && !tScrap && !tCur) return alert('请至少选一个拆出的 part');
   $('tSave').disabled = true;
   try{
-    const row = { sn, model_id:tModel };
+    const row = { sn, model_id:tModel, scrap_status:tScrap };
+    const done = tScrap === 'scrapped';
+    Object.assign(row, { scrapped_at:done ? new Date().toISOString() : null, scrapped_by:done ? me.display_name : null });
     const q = tCur ? db.from('teardowns').update(row).eq('id', tCur.id) : db.from('teardowns').insert(row);
     tCur = ok(await q.select().single());
     const old = ok(await db.from('teardown_parts').select('id,part_id,qty,added_at').eq('teardown_id', tCur.id));
-    ok(await db.from('teardown_parts').insert([...picked].map(id => ({ teardown_id:tCur.id, part_id:id, qty:old.find(o => o.part_id === id)?.qty || 1, added_at:old.some(o => o.part_id === id) ? old.find(o => o.part_id === id).added_at : new Date().toISOString() }))));
+    if(picked.size) ok(await db.from('teardown_parts').insert([...picked].map(id => ({ teardown_id:tCur.id, part_id:id, qty:old.find(o => o.part_id === id)?.qty || 1, added_at:old.some(o => o.part_id === id) ? old.find(o => o.part_id === id).added_at : new Date().toISOString() }))));
     if(old.length) ok(await db.from('teardown_parts').delete().in('id', old.map(o => o.id)));
     await tPics.upload('tear/' + tCur.id);
     alert('已保存'); resetTear(); await openTears();
-  } finally { $('tSave').disabled = false; }
+  } finally { $('tSave').disabled = tCur?.scrap_status === 'scrapped'; }
 };
 $('tearBtn').onclick = () => { resetTear(); openTears(); };
 $('tNew').onclick = resetTear;
-$('tPlus').onclick = () => { resetTear(); tView(true); };
+$('tPlus').onclick = () => { resetTear(); tView(true); mark(); };
 $('tBack').onclick = () => { resetTear(); tView(false); };
 $('homeTab').onclick = load;
 // pages: 每页的文字项目 [{s,x,y}]，返回 spare part 列表
@@ -789,6 +858,20 @@ $('mNew').onclick = () => editModel(null);
 $('mClose').onclick = openList;
 $('mFind').oninput = renderList;
 start();
+// 没保存就离开先提醒
+let base = '';
+function snapshot(){
+  if(!$('edit').hidden) return JSON.stringify([...FIELDS, 'quote_amount'].map(f => $(f).value).concat(modelId, chosen.map(c => [c.part_id, c.manual_name, c.qty]), ePics.count()));
+  if(!$('tear').hidden && !$('tForm').hidden) return JSON.stringify([$('sn').value, tModel, [...picked].sort(), tPics.count()]);
+  return '';
+}
+const mark = () => { base = snapshot(); };
+const dirty = () => { const now = snapshot(); return !!now && now !== base; };
+for(const id of ['back','tBack','tNew']){
+  const go = $(id).onclick;
+  $(id).onclick = e => { if(dirty() && !confirm('还没保存，确定离开？')) return; return go.call($(id), e); };
+}
+addEventListener('beforeunload', e => { if(dirty()){ e.preventDefault(); e.returnValue = ''; } });
 </script>
 </body>
 </html>
