@@ -48,6 +48,11 @@ button.note{background:#fff;display:flex;justify-content:space-between;align-ite
 .pics{display:flex;flex-wrap:wrap;gap:8px}.pics div{position:relative}.pics img{width:92px;height:92px;object-fit:cover;border-radius:10px;display:block}
 .pics button{position:absolute;top:2px;right:2px;width:26px;height:26px;min-height:0;padding:0;border-radius:50%}
 .badge.wait{background:#DCE8F7;color:#1D446E}.badge.no{background:#FBE3E1;color:#8A2620}
+.title{font-size:16px;color:#2F4220;border-bottom:1px solid #E3EAD4;padding-bottom:6px}
+.row>label{align-self:stretch;justify-content:space-between}
+.line{background:#F4F6EE;border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px}
+.line .row>label:last-child{text-align:right}.line output{min-height:44px;line-height:44px;font-weight:700;color:#1F2A27}
+.sum{display:flex;justify-content:space-between;font-weight:700}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -74,55 +79,57 @@ button.note{background:#fff;display:flex;justify-content:space-between;align-ite
 <section id="home" hidden style="display:flex;flex-direction:column;gap:12px">
   <details class="card"><summary>导出 report</summary><div class="row"><button class="soft" type="button" id="rThis">今年</button><button class="soft" type="button" id="rLast">去年</button></div><div class="row"><label>从<input type="date" id="rFrom"></label><label>到<input type="date" id="rTo"></label></div><button id="rExport" type="button">导出 Excel</button></details>
   <details class="card" id="counter" hidden><summary>单号设定</summary><label>下一个单号<input id="nextNo" placeholder="A05417"></label><button id="nextSave">保存设定</button></details>
-  <div class="row"><input id="find" placeholder="搜索单号、客户、型号"><button class="small round" id="newBtn" aria-label="开新维修单">＋</button></div>
+  <div class="row"><input id="find" placeholder="搜索单号、客户、型号、进度"><button class="small round" id="newBtn" aria-label="开新维修单">＋</button></div>
   <div id="notes" style="display:flex;flex-direction:column;gap:8px"></div>
 </section>
 
 <section id="edit" hidden style="display:flex;flex-direction:column;gap:12px">
   <div class="row"><h1 id="editTitle">新维修单</h1><button class="soft small" id="back">返回</button></div>
-  <div class="card">
-    <label>单号 No<input id="note_no" placeholder="留空自动生成"></label>
+  <div class="card"><b class="title">号码</b>
+    <div class="row"><label>单号 No<input id="note_no" placeholder="留空自动生成"></label><label>Serial No<input id="serial_no"></label></div>
+    <div class="row"><label>Warranty invoice no<input id="warranty_inv_no"></label><label>Tracking number<input id="tracking_no"></label></div>
+  </div>
+  <div class="card"><b class="title">基本资料</b>
     <label>客户（搜索，或直接输入名字）<input id="customer_name" autocomplete="off"></label>
     <div class="list" id="custList"></div>
     <label>型号<input id="model" autocomplete="off" placeholder="输入型号搜索"></label>
     <div class="list" id="modelList"></div>
-    <label>Serial No<input id="serial_no"></label>
     <div class="row"><label>Date in<input id="date_in" type="date"></label><label>Date out<input id="date_out" type="date"></label></div>
+    <div class="row"><label>Warranty<select id="warranty"><option value="no_warranty">No warranty</option><option value="warranty">Warranty</option></select></label><label>Agent<input id="agent"></label></div>
+    <label>Parcel weight<input id="parcel_weight"></label>
   </div>
-  <div class="card">
-    <div class="row">
-      <label>Warranty<select id="warranty"><option value="no_warranty">No warranty</option><option value="warranty">Warranty</option></select></label>
-      <label>Invoice no<input id="warranty_inv_no"></label>
-    </div>
+  <div class="card"><b class="title">照片、维修内容和 Spare part</b>
+    <label>照片（拍照或从相册选，按保存才上传）<input id="eFile" type="file" accept="image/*" multiple></label><div id="ePics" class="pics"></div>
     <label class="row"><input type="checkbox" id="no_repair"><span>No repair</span></label>
     <label>维修内容<textarea id="description" rows="3"></textarea></label>
-    <div class="row">
-      <label>工钱 (RM)<input id="service_charge" type="number" min="0" step="0.01"></label>
-      <label>状态<select id="status"><option value="in_progress">进行中</option><option value="done">已完成</option></select></label>
-    </div>
-  </div>
-  <div class="card">
     <label>Spare part<input id="partQ" autocomplete="off" placeholder="搜索名称或 code"></label>
     <div class="list" id="partList"></div>
     <button class="soft" id="oOther" type="button">搜其他型号</button>
-<div id="oBox" hidden><input id="oQ" placeholder="输入名称或 code，搜全部型号"><div class="list" id="oRes"></div></div>
-    <div id="chosen" style="display:flex;flex-direction:column;gap:6px"></div>
+    <div id="oBox" hidden><input id="oQ" placeholder="输入名称或 code，搜全部型号"><div class="list" id="oRes"></div></div>
+    <div id="chosen" style="display:flex;flex-direction:column;gap:8px"></div>
     <details class="addbox"><summary>列表里找不到？在这里新增</summary><div class="row"><input id="newName" placeholder="part 名称"><input id="newCode" placeholder="code（可空）"></div>
     <button class="soft" id="addPart">新增这个 part</button></details>
-  </div>
-  <div class="card">
     <div class="row"><label>Claim battery<input id="claim_battery"></label><label>Claim qty<input id="claim_qty" type="number" min="0"></label></div>
-    <label>Agent<input id="agent"></label>
     <label>Note<textarea id="note" rows="2"></textarea></label>
-    <label>Tracking number<input id="tracking_no"></label>
-    <label>Parcel weight<input id="parcel_weight"></label>
   </div>
-  <div class="card"><b>报价：<span id="qState"></span></b>
-    <label>报价金额 (RM)<input id="quote_amount" type="number" min="0" step="0.01"></label>
-    <div class="row"><button class="soft" id="qSum">自动计算</button><button class="soft" id="qCopy">复制报价</button></div>
+  <div class="card"><b class="title">价钱</b>
+    <div class="sum"><span>零件合计</span><span id="partsSum">RM0.00</span></div>
+    <label>工钱 (RM)<input id="service_charge" type="number" min="0" step="0.01"></label>
+    <label>报价金额 (RM，自动计算，要给折扣可直接改)<input id="quote_amount" type="number" min="0" step="0.01"></label>
+    <div class="hint" id="sumHint"></div>
+    <button class="soft" id="qCopy">复制报价</button>
+    <b>报价：<span id="qState"></span></b>
     <div class="row"><button id="qYes">顾客同意</button><button class="soft" id="qNo">顾客不修</button></div>
+    <b>维修进度：<span id="stageText"></span></b>
+    <button id="bRepaired" type="button">维修完成（通知 manager 开单）</button>
+    <button id="bInvoiced" type="button">已开单</button>
+    <div id="shipBox" style="display:flex;flex-direction:column;gap:10px">
+      <label>运输方式<input id="ship_method" placeholder="自己填写"></label>
+      <div class="row"><label>寄出日期<input id="ship_date" type="date"></label><label>寄出时间<input id="ship_time" type="time"></label></div>
+      <button id="bSent" type="button">已发送给顾客</button>
+    </div>
+    <label hidden><select id="status"><option value="in_progress">进行中</option><option value="done">已完成</option></select></label>
   </div>
-  <div class="card"><label>照片（拍照或从相册选，按保存才上传）<input id="eFile" type="file" accept="image/*" multiple></label><div id="ePics" class="pics"></div></div>
   <button id="save">保存维修单</button>
   <button class="soft" id="copy">复制给楼上</button>
   <button class="soft" id="copyW">复制 warranty to atas</button>
@@ -215,6 +222,33 @@ async function load(){
 }
 const QUOTE = { pending:['待报价','wait'], quoted:['等顾客决定','wait'], accepted:['维修中',''], rejected:['不维修','no'] };
 let qStatus = null, qDate = null;
+const STAGE = { to_invoice:'等待开单', to_send:'等待发送', sent:'已发送给顾客' };
+function renderStage(){
+  const st = cur?.stage || null, boss = me.role === 'manager';
+  $('stageText').textContent = STAGE[st] || (cur?.status === 'done' ? '已完成' : qStatus === 'rejected' ? '不维修' : '维修未完成');
+  $('bRepaired').hidden = !(cur && !boss && !st && cur.status !== 'done' && (!qStatus || qStatus === 'accepted'));
+  $('bInvoiced').hidden = !(boss && st === 'to_invoice');
+  $('shipBox').hidden = !(st === 'to_send' || st === 'sent');
+  $('bSent').hidden = !(boss && st === 'to_send');
+  ['ship_method','ship_date','ship_time'].forEach(f => $(f).disabled = !(boss && st === 'to_send'));
+}
+async function moveStage(from, extra, question){
+  if(!confirm(question)) return;
+  if(!await saveNote(false)) return;
+  let q = db.from('service_notes').update(extra).eq('id', cur.id);
+  q = from ? q.eq('stage', from) : q.is('stage', null);
+  const row = ok(await q.select('*, machine_models(name)').maybeSingle());
+  if(!row) alert('这张单的进度已经变了，请返回后重新打开');
+  await load();
+  if(row){ await open(row); alert('进度：' + STAGE[row.stage]); }
+}
+$('bRepaired').onclick = () => moveStage(null, { stage:'to_invoice', status:'done' }, '确认维修完成，交给 manager 开单？');
+$('bInvoiced').onclick = () => moveStage('to_invoice', { stage:'to_send' }, '确认已经开单？');
+$('bSent').onclick = () => {
+  const ship_method = $('ship_method').value.trim(), ship_date = $('ship_date').value, ship_time = $('ship_time').value;
+  if(!ship_method || !ship_date || !ship_time) return alert('请填运输方式、日期和时间');
+  moveStage('to_send', { stage:'sent', ship_method, ship_date, ship_time }, '确认已经发送给顾客？');
+};
 function renderQuote(){
   $('qState').textContent = (QUOTE[qStatus]?.[0] || '旧单，无需报价') + (qDate ? '（' + dmy(qDate) + '）' : '');
   const locked = !!qStatus && qStatus !== 'accepted';
@@ -223,8 +257,9 @@ function renderQuote(){
 }
 function decide(v){
   if(!$('quote_amount').value) return alert('请先填报价金额');
+  if(noPrice().length && !confirm('有零件还没有价格，总价可能不完整，还要继续吗？')) return;
   if(!confirm(v === 'accepted' ? '顾客同意维修？' : '顾客决定不修？')) return;
-  qStatus = v; qDate = new Date().toLocaleDateString('en-CA'); renderQuote(); $('save').click();
+  qStatus = v; qDate = new Date().toLocaleDateString('en-CA'); renderQuote(); saveNote();
 }
 // 照片：每张单一个文件夹，保存时才上传
 const bucket = () => db.storage.from('repair-photos');
@@ -267,18 +302,40 @@ function photoBox(k){
 }
 const ePics = photoBox('e'), tPics = photoBox('t');
 $('qYes').onclick = () => decide('accepted'); $('qNo').onclick = () => decide('rejected');
-$('qSum').onclick = async () => {
-  const ids = chosen.map(c => c.part_id).filter(Boolean);
-  const prices = ids.length ? ok(await db.from('part_prices').select('*').in('part_id', ids)) : [];
-  let total = Number($('service_charge').value) || 0; const missing = [];
-  chosen.forEach(c => { const p = c.unit_price ?? prices.find(x => x.part_id === c.part_id)?.price; if(p == null) missing.push(c.label); else total += p * c.qty; });
-  $('quote_amount').value = total.toFixed(2);
-  if(missing.length) alert('这些零件没有价格，没有算进去：\n' + missing.join('\n'));
-};
-$('qCopy').onclick = () => {
-  if(!$('quote_amount').value) return alert('请先填报价金额');
-  copyText(['AKAIDO 维修报价' + ($('note_no').value ? ' ' + $('note_no').value : ''), '客户：' + $('customer_name').value, '型号：' + $('model').value,
-    $('description').value, '报价：RM' + Number($('quote_amount').value).toFixed(2), '请回复是否维修，谢谢。']);
+const priceOf = c => c.unit_price ?? prices.get(c.part_id) ?? null;
+const noPrice = () => chosen.filter(c => priceOf(c) == null);
+const partsTotal = () => chosen.reduce((t,c) => t + (priceOf(c) ?? 0) * c.qty, 0);
+const calcTotal = () => partsTotal() + (Number($('service_charge').value) || 0);
+const rm = v => 'RM' + Number(v).toFixed(2);
+function showSum(){
+  $('partsSum').textContent = rm(partsTotal());
+  const n = noPrice().length, amount = $('quote_amount').value, msg = [];
+  if(n) msg.push('有 ' + n + ' 个零件没有价格，还没算进去，请在上面填单价');
+  if(amount && (chosen.length || $('service_charge').value) && Math.abs(amount - calcTotal()) >= .005) msg.push('明细合计是 ' + rm(calcTotal()) + '，和报价金额不同');
+  $('sumHint').textContent = msg.join('；');
+}
+function recalc(){
+  $('quote_amount').value = chosen.length || $('service_charge').value ? calcTotal().toFixed(2) : '';
+  showSum();
+}
+$('service_charge').oninput = recalc;
+$('quote_amount').oninput = showSum;
+$('qCopy').onclick = async () => {
+  const amount = $('quote_amount').value;
+  if(!amount) return alert('请先选零件或填工钱');
+  if(noPrice().length && !confirm('有零件还没有价格，总价可能不完整，还要复制吗？')) return;
+  const lines = chosen.map((c,i) => { const p = priceOf(c); return (i + 1) + '. ' + (c.name || c.label) + '　' + (p == null ? '价格待定' + (c.qty > 1 ? ' x' + c.qty : '') : rm(p) + ' x' + c.qty + ' = ' + rm(p * c.qty)); });
+  const diff = Number(amount) - calcTotal(), itemised = chosen.length || $('service_charge').value;
+  if(!checkNote()) return;
+  const copied = copyText(['AKAIDO 维修报价' + ($('note_no').value ? ' ' + $('note_no').value : ''), '客户：' + $('customer_name').value, '型号：' + $('model').value,
+    $('description').value, ...(lines.length ? ['零件：', ...lines] : []), $('service_charge').value ? '工钱：' + rm($('service_charge').value) : '',
+    itemised && diff <= -.005 ? '优惠：-' + rm(-diff) : '', itemised && diff >= .005 ? '其他费用：' + rm(diff) : '',
+    '总价：' + rm(amount), '请回复是否维修，谢谢。'], true);
+  await copied;
+  const before = qStatus;
+  if(qStatus === 'pending') qStatus = 'quoted';
+  if(!await saveNote('已复制报价并保存')){ qStatus = before; renderQuote(); return; }
+  await open(cur);
 };
 $('nextSave').onclick = async () => {
   const m = /^(\D*)(\d+)$/.exec($('nextNo').value.trim().toUpperCase());
@@ -286,14 +343,15 @@ $('nextSave').onclick = async () => {
   ok(await db.from('repair_counter').upsert({ id:1, prefix:m[1], next_no:Number(m[2]), width:m[2].length }));
   alert('已设定');
 };
+const noteTag = n => n.stage ? [STAGE[n.stage], n.stage === 'sent' ? 'done' : 'wait'] : n.status === 'done' ? ['已完成','done'] : QUOTE[n.quote_status] || ['进行中',''];
 function renderNotes(){
   const q = $('find').value.toLowerCase();
-  const rows = notes.filter(n => [n.note_no, n.customer_name, n.machine_models?.name].join(' ').toLowerCase().includes(q));
+  const rows = notes.filter(n => [n.note_no, n.customer_name, n.machine_models?.name, noteTag(n)[0]].join(' ').toLowerCase().includes(q));
   $('notes').replaceChildren(...rows.map(n => {
     const card = item('', () => open(n)); card.classList.add('note');
     const info = document.createElement('span'), no = document.createElement('b'), sub = document.createElement('small'), tag = document.createElement('span');
     no.textContent = n.note_no; sub.textContent = [n.customer_name, n.machine_models?.name].filter(Boolean).join(' · ');
-    const [text, cls] = n.status === 'done' ? ['已完成','done'] : QUOTE[n.quote_status] || ['进行中','']; tag.className = 'badge ' + cls; tag.textContent = text;
+    const [text, cls] = noteTag(n); tag.className = 'badge ' + cls; tag.textContent = text;
     info.append(no, sub); card.append(info, tag); return card;
   }));
   if(!rows.length) $('notes').textContent = q ? '没有符合的维修单' : '还没有维修单，按 ＋ 开第一张';
@@ -315,6 +373,9 @@ async function open(n){
   await loadPrices(chosen.map(c => c.part_id));
   $('quote_amount').value = n?.quote_amount ?? ''; qStatus = n ? n.quote_status : 'pending'; qDate = n?.quote_date || null; renderQuote();
   await loadParts(); renderChosen(); show('edit'); mark();
+  ['ship_method','ship_date','ship_time'].forEach(f => $(f).value = n?.[f]?.slice(0, f === 'ship_time' ? 5 : undefined) ?? '');
+  if(n?.stage === 'to_send' && me.role === 'manager'){ $('ship_date').value = new Date().toLocaleDateString('en-CA'); $('ship_time').value = new Date().toTimeString().slice(0,5); }
+  renderStage();
   await ePics.load(n && 'repair/' + n.id);
   $('note_no').placeholder = '留空自动生成';
   if(!n){
@@ -381,23 +442,35 @@ function withEdit(btn, p){
 function addLine(p){
   const old = chosen.find(c => c.part_id === p.id);
   if(old) old.qty++; else chosen.push({ part_id:p.id, manual_name:null, qty:1, code:p.code, name:p.name, added_at:new Date().toISOString(), label:label(p) + (p.from ? '（' + p.from + '）' : '') });
-  loadPrices([p.id]);
-  $('partQ').value = ''; $('partList').replaceChildren(); renderChosen();
+  $('partQ').value = ''; $('partList').replaceChildren(); renderChosen(); recalc();
+  const list = chosen;
+  loadPrices([p.id]).then(() => { if(list === chosen){ renderChosen(); recalc(); } });
 }
 function renderChosen(){
   $('chosen').replaceChildren(...chosen.map((c,i) => {
-    const row = document.createElement('div'); row.className = 'row';
+    const box = document.createElement('div'); box.className = 'line';
+    const head = document.createElement('div'); head.className = 'row';
     const name = document.createElement('span'); name.textContent = c.label + (c.added_at ? '（' + day(c.added_at) + ' 选）' : '');
-    const qty = document.createElement('input'); qty.type = 'number'; qty.min = 1; qty.value = c.qty; qty.className = 'small'; qty.style.width = '70px'; qty.setAttribute('aria-label','数量');
-    qty.onchange = () => c.qty = Math.max(1, parseInt(qty.value) || 1);
-    const del = item('移除', () => { chosen.splice(i,1); renderChosen(); }); del.classList.add('small');
-    row.append(name, qty, del); return row;
+    const del = item('移除', () => { chosen.splice(i,1); renderChosen(); recalc(); }); del.className = 'soft small';
+    head.append(name, del);
+    const field = (text, el) => { const l = document.createElement('label'); l.append(text, el); return l; };
+    const num = (value, min, step) => { const e = document.createElement('input'); e.type = 'number'; e.min = min; e.step = step; e.value = value; return e; };
+    const price = num(priceOf(c) ?? '', 0, '0.01'), qty = num(c.qty, 1, 1), sub = document.createElement('output');
+    price.placeholder = '没有价格';
+    const showSub = () => sub.textContent = priceOf(c) == null ? '—' : rm(priceOf(c) * c.qty);
+    price.oninput = () => { c.unit_price = price.value === '' ? null : Number(price.value); showSub(); recalc(); };
+    qty.oninput = () => { c.qty = Math.max(1, parseInt(qty.value) || 1); showSub(); recalc(); };
+    const nums = document.createElement('div'); nums.className = 'row';
+    nums.append(field('单价 (RM)', price), field('数量', qty), field('小计', sub));
+    showSub(); box.append(head, nums); return box;
   }));
+  showSum();
 }
 
 async function pickModel(m){
   modelId = m.id; $('model').value = m.name; $('modelList').replaceChildren();
-  chosen = []; renderChosen(); await loadParts();
+  if(chosen.length){ chosen = []; renderChosen(); recalc(); }
+  await loadParts();
 }
 async function newModel(name){
   let res = await db.from('machine_models').insert({ name }).select('id,name').single();
@@ -405,7 +478,7 @@ async function newModel(name){
   const m = ok(res); if(!models.some(x => x.id === m.id)) models.push(m); pickModel(m);
 }
 $('model').oninput = () => {
-  if(modelId){ modelId = null; parts = []; chosen = []; renderChosen(); }
+  if(modelId){ modelId = null; parts = []; if(chosen.length){ chosen = []; renderChosen(); recalc(); } }
   const name = $('model').value.trim(), k = key(name);
   const list = k ? models.filter(m => key(m.name).includes(k)).slice(0,10).map(m => item(m.name, () => pickModel(m))) : [];
   if(k && !models.some(m => key(m.name) === k)) list.push(item('新增型号：' + name, () => newModel(name)));
@@ -430,33 +503,40 @@ $('addPart').onclick = async () => {
   parts.push(p); addLine(p); $('newName').value = $('newCode').value = '';
 };
 
-$('save').onclick = async () => {
+function checkNote(){
   const row = Object.fromEntries(FIELDS.map(f => [f, $(f).value.trim() || null]));
-  if(!row.customer_name) return alert('客户一定要填');
-  if(cur && !row.note_no) return alert('单号不能清空');
+  if(!row.customer_name) return void alert('客户一定要填');
+  if(cur && !row.note_no) return void alert('单号不能清空');
   const amount = $('quote_amount').value;
-  if(qStatus === 'pending' && amount) qStatus = 'quoted';
   Object.assign(row, { quote_amount:amount ? Number(amount) : null, quote_status:qStatus, quote_date:qDate });
-  if(!row.date_in) return alert('请选 Date in');
-  if($('model').value.trim() && !modelId) return alert('请从列表点选型号，或按“新增型号”');
+  if(!row.date_in) return void alert('请选 Date in');
+  if($('model').value.trim() && !modelId) return void alert('请从列表点选型号，或按“新增型号”');
   Object.assign(row, { customer_id:custId, model_id:modelId, no_repair:$('no_repair').checked });
+  return row;
+}
+async function saveNote(message){
+  const row = checkNote();
+  if(!row) return;
+  if(cur?.stage) row.status = 'done';
   $('save').disabled = true;
   try{
     const q = cur ? db.from('service_notes').update(row).eq('id', cur.id) : db.from('service_notes').insert(row);
     const res = await q.select('*, machine_models(name)').single();
-    if(res.error?.code === '23505') return alert('这个单号已经用过了');
+    if(res.error?.code === '23505') return void alert('这个单号已经用过了');
     cur = ok(res);
     const old = ok(await db.from('service_note_parts').select('id').eq('note_id', cur.id)).map(l => l.id);
     if(chosen.length) ok(await db.from('service_note_parts').insert(chosen.map(c => ({ note_id:cur.id, part_id:c.part_id, manual_name:c.manual_name, qty:c.qty, added_at:c.added_at ?? null, unit_price:c.unit_price ?? prices.get(c.part_id) ?? null }))));
     if(old.length) ok(await db.from('service_note_parts').delete().in('id', old));
     $('note_no').value = cur.note_no;
     await ePics.upload('repair/' + cur.id);
-    await load(); alert('已保存 ' + cur.note_no);
+    await load(); if(message !== false) alert(message || '已保存 ' + cur.note_no);
+    return true;
   } finally { $('save').disabled = false; }
-};
-async function copyText(lines){
+}
+$('save').onclick = () => saveNote();
+async function copyText(lines, quiet){
   const text = lines.filter(Boolean).join('\n');
-  try{ await navigator.clipboard.writeText(text); alert('已复制'); }catch(e){ prompt('请手动复制', text); }
+  try{ await navigator.clipboard.writeText(text); if(!quiet) alert('已复制'); }catch(e){ prompt('请手动复制', text); }
 }
 const dmy = v => v ? v.split('-').reverse().join('/') : '';
 const head = () => ['service note: ' + $('note_no').value, $('customer_name').value, $('model').value, dmy($('date_in').value),
@@ -528,7 +608,7 @@ $('scrapStart').onclick = () => setScrap('scrap', '这台机器要报废？');
 $('scrapDone').onclick = () => setScrap('scrapped', '确认这台机器已经完成报废？没选的零件当作不要。');
 $('scrapCancel').onclick = () => setScrap(null, '取消报废？');
 // report
-const NAMES = { note_no:'单号', customer_name:'客户', serial_no:'SN', date_in:'进厂日期', date_out:'出厂日期', warranty:'保修', warranty_inv_no:'保修发票', description:'问题描述', service_charge:'工钱', status:'状态', claim_battery:'Claim 电池', claim_qty:'Claim 数量', agent:'代理', note:'备注', tracking_no:'运单号', parcel_weight:'包裹重量', quote_amount:'报价', quote_status:'报价状态', quote_date:'顾客决定日期', no_repair:'不维修' };
+const NAMES = { note_no:'单号', customer_name:'客户', serial_no:'SN', date_in:'进厂日期', date_out:'出厂日期', warranty:'保修', warranty_inv_no:'保修发票', description:'问题描述', service_charge:'工钱', status:'状态', claim_battery:'Claim 电池', claim_qty:'Claim 数量', agent:'代理', note:'备注', tracking_no:'运单号', parcel_weight:'包裹重量', quote_amount:'报价', quote_status:'报价状态', quote_date:'顾客决定日期', no_repair:'不维修', stage:'进度', ship_method:'运输方式', ship_date:'寄出日期', ship_time:'寄出时间' };
 function addReport(k, run){
   const year = y => { $(k + 'From').value = y + '-01-01'; $(k + 'To').value = y + '-12-31'; };
   const now = new Date().getFullYear(); year(now);
