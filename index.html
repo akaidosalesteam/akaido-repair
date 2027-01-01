@@ -25,8 +25,8 @@ button.item{background:#F4F6EE;color:#1F2A27;text-align:left}
 .diagram{background:#fff}.diagram img{display:block;width:100%}
 button.on{background:#FBE3E1;color:#1F2A27}button:disabled{opacity:.55}
 .addbox{padding:12px;border:2px dashed #8AA063;border-radius:16px;background:#EDF2E0 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='44' height='44' fill='none' stroke='%234A6630' stroke-opacity='.16' stroke-width='1.5'%3E%3Cpath d='M11 4l7 4v8l-7 4-7-4V8z'/%3E%3Ccircle cx='11' cy='12' r='3'/%3E%3Cpath d='M33 26l7 4v8l-7 4-7-4v-8z'/%3E%3Ccircle cx='33' cy='34' r='3'/%3E%3C/svg%3E")}
-input[type=date]{-webkit-appearance:none;appearance:none;display:block;max-width:100%;min-width:0}
-input[type=date]::-webkit-date-and-time-value{text-align:left;margin:0}
+input[type=date],input[type=time]{-webkit-appearance:none;appearance:none;display:block;width:100%;max-width:100%;min-width:0;height:44px}
+input[type=date]::-webkit-date-and-time-value,input[type=time]::-webkit-date-and-time-value{text-align:left;margin:0}
 .addbox>:not(summary){margin-top:8px}
 summary{cursor:pointer;font-weight:700;min-height:32px;line-height:32px;user-select:none;-webkit-user-select:none}
 details[open]>.diagram{margin-top:8px}
@@ -53,6 +53,14 @@ button.note{background:#fff;display:flex;justify-content:space-between;align-ite
 .line{background:#F4F6EE;border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px}
 .line .row>label:last-child{text-align:right}.line output{min-height:44px;line-height:44px;font-weight:700;color:#1F2A27}
 .sum{display:flex;justify-content:space-between;font-weight:700}
+.title{display:flex;align-items:center;gap:10px}
+.sticker{flex:none;width:36px;height:36px;border-radius:50%;border:3px solid #fff;box-shadow:0 1px 4px #0004;display:grid;place-items:center;transform:rotate(-8deg)}
+.sticker svg{width:20px;height:20px;fill:none;stroke:#2F4220;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+details.fold{display:block}
+.fold>summary{list-style:none;line-height:1.3}.fold>summary::-webkit-details-marker{display:none}
+.fold>summary small{margin-left:auto;font-size:13px;color:#4A5B55;white-space:nowrap}
+.fold:not([open])>summary{border-bottom:0;padding-bottom:0}
+.body{display:flex;flex-direction:column;gap:10px;margin-top:10px}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -85,11 +93,26 @@ button.note{background:#fff;display:flex;justify-content:space-between;align-ite
 
 <section id="edit" hidden style="display:flex;flex-direction:column;gap:12px">
   <div class="row"><h1 id="editTitle">新维修单</h1><button class="soft small" id="back">返回</button></div>
-  <div class="card"><b class="title">号码</b>
+  <div class="card"><b class="title"><span class="sticker" style="background:#D5C6F2" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2 6h12v11H2zM14 10h4l4 4v3h-8"/><circle cx="6" cy="18" r="2"/><circle cx="17" cy="18" r="2"/></svg></span>状态</b>
+    <b>报价：<span id="qState"></span></b>
+    <button class="soft" id="qCopy" type="button">复制报价</button>
+    <div class="row" id="qBtns"><button id="qYes">顾客同意</button><button class="soft" id="qNo">顾客不修</button></div>
+    <button class="soft" id="qChange" type="button" hidden>更改决定</button>
+    <b>维修进度：<span id="stageText"></span></b>
+    <button id="bRepaired" type="button">维修完成（通知 manager 开单）</button>
+    <button id="bInvoiced" type="button">已开单</button>
+    <div id="shipBox" style="display:flex;flex-direction:column;gap:10px">
+      <label>运输方式<input id="ship_method" placeholder="自己填写"></label>
+      <div class="row"><label>寄出日期<input id="ship_date" type="date"></label><label>寄出时间<input id="ship_time" type="time"></label></div>
+      <button id="bSent" type="button">已发送给顾客</button>
+    </div>
+    <label hidden><select id="status"><option value="in_progress">进行中</option><option value="done">已完成</option></select></label>
+  </div>
+  <details class="card fold" open><summary class="title"><span class="sticker" style="background:#FFD66B" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 4 7 20M17 4l-2 16M5 9h15M4 15h15"/></svg></span><span>号码</span><small></small></summary><div class="body">
     <div class="row"><label>单号 No<input id="note_no" placeholder="留空自动生成"></label><label>Serial No<input id="serial_no"></label></div>
     <div class="row"><label>Warranty invoice no<input id="warranty_inv_no"></label><label>Tracking number<input id="tracking_no"></label></div>
-  </div>
-  <div class="card"><b class="title">基本资料</b>
+    </div></details>
+  <details class="card fold" open><summary class="title"><span class="sticker" style="background:#A9D4F5" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.5-7 8-7s8 3 8 7"/></svg></span><span>基本资料</span><small></small></summary><div class="body">
     <label>客户（搜索，或直接输入名字）<input id="customer_name" autocomplete="off"></label>
     <div class="list" id="custList"></div>
     <label>型号<input id="model" autocomplete="off" placeholder="输入型号搜索"></label>
@@ -97,8 +120,8 @@ button.note{background:#fff;display:flex;justify-content:space-between;align-ite
     <div class="row"><label>Date in<input id="date_in" type="date"></label><label>Date out<input id="date_out" type="date"></label></div>
     <div class="row"><label>Warranty<select id="warranty"><option value="no_warranty">No warranty</option><option value="warranty">Warranty</option></select></label><label>Agent<input id="agent"></label></div>
     <label>Parcel weight<input id="parcel_weight"></label>
-  </div>
-  <div class="card"><b class="title">照片、维修内容和 Spare part</b>
+    </div></details>
+  <details class="card fold" open><summary class="title"><span class="sticker" style="background:#F7B7A3" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14.5 6a4.5 4.5 0 0 0-5.7 5.7L3 17.5 6.5 21l5.8-5.8A4.5 4.5 0 0 0 18 9.5l-3 3-3.5-3.5 3-3z"/></svg></span><span>照片、维修内容和 Spare part</span><small></small></summary><div class="body">
     <label>照片（拍照或从相册选，按保存才上传）<input id="eFile" type="file" accept="image/*" multiple></label><div id="ePics" class="pics"></div>
     <label class="row"><input type="checkbox" id="no_repair"><span>No repair</span></label>
     <label>维修内容<textarea id="description" rows="3"></textarea></label>
@@ -111,29 +134,16 @@ button.note{background:#fff;display:flex;justify-content:space-between;align-ite
     <button class="soft" id="addPart">新增这个 part</button></details>
     <div class="row"><label>Claim battery<input id="claim_battery"></label><label>Claim qty<input id="claim_qty" type="number" min="0"></label></div>
     <label>Note<textarea id="note" rows="2"></textarea></label>
-  </div>
-  <div class="card"><b class="title">价钱</b>
+    </div></details>
+  <details class="card fold" open><summary class="title"><span class="sticker" style="background:#BFE3A6" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 3h6l-2 4h-2zM11 7C6 10 4 14 5 18c1 3 13 3 14 0 1-4-1-8-6-11"/><path d="M12 11v7M14 12.5c-3-1.500-5 1.500-2 2s1 3.500-2 2"/></svg></span><span>价钱</span><small></small></summary><div class="body">
     <div class="sum"><span>零件合计</span><span id="partsSum">RM0.00</span></div>
     <label>工钱 (RM)<input id="service_charge" type="number" min="0" step="0.01"></label>
     <label>报价金额 (RM，自动计算，要给折扣可直接改)<input id="quote_amount" type="number" min="0" step="0.01"></label>
     <div class="hint" id="sumHint"></div>
-    <button class="soft" id="qCopy">复制报价</button>
-    <b>报价：<span id="qState"></span></b>
-    <div class="row"><button id="qYes">顾客同意</button><button class="soft" id="qNo">顾客不修</button></div>
-    <b>维修进度：<span id="stageText"></span></b>
-    <button id="bRepaired" type="button">维修完成（通知 manager 开单）</button>
-    <button id="bInvoiced" type="button">已开单</button>
-    <div id="shipBox" style="display:flex;flex-direction:column;gap:10px">
-      <label>运输方式<input id="ship_method" placeholder="自己填写"></label>
-      <div class="row"><label>寄出日期<input id="ship_date" type="date"></label><label>寄出时间<input id="ship_time" type="time"></label></div>
-      <button id="bSent" type="button">已发送给顾客</button>
-    </div>
-    <label hidden><select id="status"><option value="in_progress">进行中</option><option value="done">已完成</option></select></label>
-  </div>
+    </div></details>
   <button id="save">保存维修单</button>
   <button class="soft" id="copy">复制给楼上</button>
   <button class="soft" id="copyW">复制 warranty to atas</button>
-  <button class="soft" id="hide" hidden>隐藏这张单</button>
 </section>
 <section id="tear" hidden style="display:flex;flex-direction:column;gap:12px">
   <div class="row" id="tBar"><h1>拆机记录</h1><span></span><button class="soft small" id="tBack">返回</button></div>
@@ -225,6 +235,8 @@ let qStatus = null, qDate = null;
 const STAGE = { to_invoice:'等待开单', to_send:'等待发送', sent:'已发送给顾客' };
 function renderStage(){
   const st = cur?.stage || null, boss = me.role === 'manager';
+  $('qBtns').hidden = !['pending','quoted'].includes(qStatus) || !!(st);
+  $('qChange').hidden = !(boss && cur && ['accepted','rejected'].includes(qStatus) && (!st || (qStatus === 'rejected' && st !== 'sent')));
   $('stageText').textContent = STAGE[st] || (cur?.status === 'done' ? '已完成' : qStatus === 'rejected' ? '不维修' : '维修未完成');
   $('bRepaired').hidden = !(cur && !boss && !st && cur.status !== 'done' && (!qStatus || qStatus === 'accepted'));
   $('bInvoiced').hidden = !(boss && st === 'to_invoice');
@@ -254,7 +266,33 @@ function renderQuote(){
   const locked = !!qStatus && qStatus !== 'accepted';
   if(locked) $('status').value = 'in_progress';
   $('status').disabled = locked;
+  renderStage();
 }
+$('qChange').onclick = async () => {
+  if(!confirm('要更改顾客的决定吗？')) return;
+  const before = [qStatus, qDate];
+  qStatus = cur.stage ? 'accepted' : 'quoted'; qDate = cur.stage ? before[1] : null; renderQuote();
+  if(!await saveNote(false)){ [qStatus, qDate] = before; renderQuote(); return; }
+  await open(cur);
+};
+// 收起：填完整的部分收起，显示已填几项
+const filled = id => () => !!$(id).value.trim();
+const FOLDS = () => [
+  [filled('note_no'), filled('serial_no'), filled('tracking_no'), ...($('warranty').value === 'warranty' ? [filled('warranty_inv_no')] : [])],
+  ['customer_name','model','date_in','date_out','warranty','agent','parcel_weight'].map(filled),
+  [() => $('ePics').children.length > 0, filled('description'), () => chosen.length > 0, ...['claim_battery','claim_qty','note'].map(filled)],
+  ['service_charge','quote_amount'].map(filled)
+];
+function countFolds(fold){
+  const boxes = document.querySelectorAll('#edit .fold');
+  FOLDS().forEach((list,i) => {
+    const n = list.filter(f => f()).length;
+    boxes[i].querySelector('small').textContent = n + '/' + list.length + (n === list.length ? ' ✓' : '');
+    if(fold) boxes[i].open = n < list.length;
+  });
+}
+['input','change','click'].forEach(e => $('edit').addEventListener(e, () => countFolds()));
+new MutationObserver(() => countFolds()).observe($('ePics'), { childList:true });
 function decide(v){
   if(!$('quote_amount').value) return alert('请先填报价金额');
   if(noPrice().length && !confirm('有零件还没有价格，总价可能不完整，还要继续吗？')) return;
@@ -366,7 +404,6 @@ async function open(n){
   ['partQ','newName','newCode'].forEach(f => $(f).value = '');
   ['custList','modelList','partList'].forEach(f => $(f).replaceChildren());
   $('editTitle').textContent = n ? n.note_no : '新维修单';
-  $('hide').hidden = !(n && me.role === 'manager');
   if(n) chosen = ok(await db.from('service_note_parts').select('*, spare_parts(name,code,model_id,machine_models(name))').eq('note_id', n.id))
     .map(l => ({ id:l.id, part_id:l.part_id, manual_name:l.manual_name, qty:l.qty, added_at:l.added_at, unit_price:l.unit_price, code:l.spare_parts?.code, name:l.spare_parts?.name || l.manual_name,
       label: l.spare_parts ? label(l.spare_parts) + (l.spare_parts.model_id !== modelId ? '（' + (l.spare_parts.machine_models?.name || '') + '）' : '') : l.manual_name }));
@@ -376,7 +413,10 @@ async function open(n){
   ['ship_method','ship_date','ship_time'].forEach(f => $(f).value = n?.[f]?.slice(0, f === 'ship_time' ? 5 : undefined) ?? '');
   if(n?.stage === 'to_send' && me.role === 'manager'){ $('ship_date').value = new Date().toLocaleDateString('en-CA'); $('ship_time').value = new Date().toTimeString().slice(0,5); }
   renderStage();
+  document.querySelectorAll('#edit .fold').forEach(d => d.open = true); countFolds();
   await ePics.load(n && 'repair/' + n.id);
+  if(cur !== n) return;
+  countFolds(true);
   $('note_no').placeholder = '留空自动生成';
   if(!n){
     const c = (await db.from('repair_counter').select('*').maybeSingle()).data;
@@ -548,10 +588,6 @@ $('copy').onclick = () => {
   copyText([...h, ...lines, claim(), $('service_charge').value ? 'Service ' + money($('service_charge').value) : '']);
 };
 $('copyW').onclick = () => copyText([...head(), claim(), $('note').value]);
-$('hide').onclick = async () => {
-  if(!confirm('隐藏这张单？')) return;
-  ok(await db.from('service_notes').update({ hidden:true }).eq('id', cur.id)); await load();
-};
 $('loginBtn').onclick = async () => {
   const { error } = await db.auth.signInWithPassword({ email:$('email').value.trim(), password:$('pass').value });
   if(error) return alert('登录失败：' + error.message);
